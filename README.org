@@ -17,8 +17,9 @@ All tools come from the flake's dev shell (=go=, =gopls=, =tofu=, =golangci-lint
 | Lint in the shell          | =golangci-lint run ./...=                  |
 | Format Go and Nix          | =nix fmt=                                  |
 
-=nix flake check= runs three checks: =build= (the provider package), =go-test= (=go test= over the
-module) and =treefmt= (gofumpt and alejandra report no changes).
+=nix flake check= runs four checks: =build= (the provider package), =go-test= (=go test= over the
+module), =module= (the Nix module's tests, =module/README.org=) and =treefmt= (gofumpt and
+alejandra report no changes). It takes about 30 seconds on an M-series Mac.
 
 * CHR test harness
 Every RouterOS change is tested against MikroTik Cloud Hosted Router (CHR) 7.25 in a NixOS VM test. The
@@ -74,6 +75,8 @@ sends =x86_64-linux= builds to the dev VM builder (it has the =kvm= and =nixos-t
 
 #+begin_src sh
 nix build -L .#checks.x86_64-linux.chr
+nix build -L .#checks.x86_64-linux.provider
+nix build -L .#checks.x86_64-linux.module-apply
 nix build -L .#checks.x86_64-linux.schema   # writes the CHR recording and schema to result/
 nix build -L .#checks.x86_64-linux.coverage
 #+end_src
