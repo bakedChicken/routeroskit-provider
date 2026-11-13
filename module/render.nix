@@ -23,9 +23,6 @@
 
   fail = m: msg: throw "rosform: ${m.path}: ${msg}";
 
-  validKey = k: builtins.match "[A-Za-z0-9_.:/@+-]+" k != null;
-  tag = key: "rosform:${key}";
-
   # Non-null properties of one entry, rendered, checked against the command that writes them.
   propsOf = m: verb: what: e:
     lib.mapAttrs (n: v: let
@@ -71,7 +68,7 @@
     else entries;
 
   checkUnique = m: entries: let
-    vals = map (e: e.identity.value) entries;
+    vals = map (e: e.identity.value) (filter (e: e.identity.by == "name") entries);
     dups = lib.unique (filter (v: lib.count (x: x == v) vals > 1) vals);
   in
     if dups == []
@@ -110,23 +107,11 @@
       create = true;
       properties = {name = key;} // props;
     }
-    else if !(validKey key)
-    then fail m "${what}: the key is the item's identity in its comment and may hold only letters, digits and _.:/@+-"
     else {
       inherit key;
-      identity = {
-        by = "comment";
-        value = tag key;
-      };
+      identity.by = "values";
       create = true;
-      properties =
-        props
-        // {
-          comment =
-            if props ? comment
-            then "${tag key} ${props.comment}"
-            else tag key;
-        };
+      properties = props;
     };
 
   renderMenu = m: let
@@ -181,7 +166,7 @@
   rendered = filter (x: x != null) (map renderMenu sortedMenus);
 
   desired = {
-    format = 1;
+    format = 2;
     inherit (schema) routeros;
     menus = rendered;
   };

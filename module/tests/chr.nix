@@ -43,12 +43,12 @@ in
           ]
 
 
-      def find(items, identity):
+      def find(items, identity, properties):
           by = identity["by"]
           if by == "name":
               return [i for i in items if i.get("name") == identity["value"]]
-          if by == "comment":
-              return [i for i in items if i.get("comment", "").split(" ")[0] == identity["value"]]
+          if by == "values":
+              return [i for i in items if i.get("dynamic") != "true" and all(norm(i.get(k)) == norm(v) for k, v in properties.items())]
           return [i for i in items if all(norm(i.get(k)) == norm(v) for k, v in identity["where"].items())]
 
 
@@ -75,7 +75,7 @@ in
                       problems += differences(f"{path}[{n}]", item, entry["properties"])
                   continue
               for entry in menu["entries"]:
-                  found = find(items, entry["identity"])
+                  found = find(items, entry["identity"], entry["properties"])
                   if len(found) != 1:
                       problems.append(f"{path} {entry['key']}: {len(found)} items match {entry['identity']}")
                       continue

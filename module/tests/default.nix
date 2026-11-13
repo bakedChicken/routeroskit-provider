@@ -71,7 +71,7 @@ in {
     expected = (eval [extra ./r-dacha.nix]).json;
   };
 
-  # Identity: names for named menus, a comment tag for the others, positions for ordered menus.
+  # Identity: names for named menus, values for the others, positions for ordered menus.
   testIdentityByName = {
     expr = (builtins.head (builtins.filter (m: m.path == "/interface/vlan") dacha.desired.menus)).entries;
     expected = [
@@ -105,7 +105,7 @@ in {
       }
     ];
   };
-  testIdentityByComment = {
+  testIdentityByValues = {
     expr =
       (eval [
         {
@@ -123,8 +123,8 @@ in {
       .rsc;
     expected = ''
       # rosform: RouterOS 7.25
-      /ip address add address=172.16.20.1/24 comment="rosform:lan Primary LAN" interface=vlan20
-      /ip address add address=198.51.100.2/30 comment=rosform:wan interface=ether1
+      /ip address add address=172.16.20.1/24 comment="Primary LAN" interface=vlan20
+      /ip address add address=198.51.100.2/30 interface=ether1
     '';
   };
   testIdentityOfExistingItems = {
@@ -282,7 +282,7 @@ in {
       /interface bridge add admin-mac=02:00:00:00:00:01 name=br
       /ip dhcp-server add lease-time=1d02:00:00 name=d
       /ip firewall filter add action=drop chain=forward connection-state=established,related dst-address=192.0.2.1-192.0.2.9 dst-port=80,443,8000-8100 protocol=!tcp src-address=192.0.2.10/8
-      /ipv6 address add address=::ffff:192.0.2.1/128 comment=rosform:lo interface=lo
+      /ipv6 address add address=::ffff:192.0.2.1/128 interface=lo
     '';
   };
 
@@ -333,11 +333,29 @@ in {
     interface.list.a.name = "x";
     interface.list.b.name = "x";
   };
-  testCommentKeyWithSpace = failsWith "the key is the item's identity" {
-    ip.address."my lan" = {
-      address = "192.0.2.1/24";
-      interface = "ether1";
-    };
+  # The key of an entry of a menu without names is only a label: any string, never written.
+  testValuesKeyIsALabel = {
+    expr =
+      (builtins.head
+        (eval [
+          {
+            ip.address."my lan" = {
+              address = "192.0.2.1/24";
+              interface = "ether1";
+            };
+          }
+        ]).desired.menus).entries;
+    expected = [
+      {
+        key = "my lan";
+        identity.by = "values";
+        create = true;
+        properties = {
+          address = "192.0.2.1/24";
+          interface = "ether1";
+        };
+      }
+    ];
   };
   testFindInOrderedMenu = failsWith "find' does not exist" {
     ip.firewall.filter = [{find.comment = "x";}];

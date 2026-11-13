@@ -95,13 +95,12 @@ A later apply or diff finds each entry on the router by its /identity/:
 | entry with =find=                           | =find=    | the =find= properties; set only                   |
 | =fixed= entry without =find=                | =name=    | the item named like the key (=set telnet=); set only |
 | =list= entry, menu has a =name= property    | =name=    | =name=, which defaults to the key                 |
-| =list= entry, menu has no =name= property   | =comment= | the tag =rosform:<key>= that starts the comment   |
+| =list= entry, menu has no =name= property   | =values=  | its values (the provider keeps its =.id=)        |
 | ordered =list= entry                        | =position=| its place among the non-dynamic items             |
 
-- The comment tag: an entry =ip.address.lan= with =comment = "Primary LAN";= is written with
-  =comment="rosform:lan Primary LAN"=, without a comment as =comment=rosform:lan=. The tag is the
-  first word of the comment; the user's comment follows after one space. Keys of these menus may
-  hold only letters, digits and =_.:/@+-=.
+- The key of an entry without a name (=ip.address.lan=) is a label in the configuration only; it is
+  not written to the router. The provider finds such an item by the values it was created or
+  imported with (README.org, /Finding items/).
 - Two entries of a named menu with the same name fail evaluation.
 - Ordered menus (firewall rules, routing filters, DNS static entries, bridge ports, wireguard peers)
   are reconciled as a whole table, in order, as M3 plans for the provider.
@@ -113,7 +112,7 @@ Deterministic RouterOS commands, one per line, after a =# rosform: RouterOS <ver
 /system identity set name=MikroTik
 /interface wifi set [ find default-name=wifi1 ] channel=5Ghz_AX name=WLAN20_Primary_5GHz
 /ip service set telnet disabled=yes
-/ip address add address=172.16.20.1/24 comment="rosform:lan Primary LAN" interface=vlan20
+/ip address add address=172.16.20.1/24 comment="Primary LAN" interface=vlan20
 /ip firewall filter add action=accept chain=input protocol=icmp
 #+end_src
 
@@ -130,9 +129,9 @@ Deterministic RouterOS commands, one per line, after a =# rosform: RouterOS <ver
   update ones that exist; reconciling a configured router is the provider's job, through the
   document below.
 
-* The desired-state document (=json=, format 1)
+* The desired-state document (=json=, format 2)
 #+begin_src json
-{"format": 1, "routeros": "7.25", "menus": [
+{"format": 2, "routeros": "7.25", "menus": [
   {"path": "/system/identity", "kind": "singleton", "properties": {"name": "MikroTik"}},
   {"path": "/ip/service", "kind": "fixed", "ordered": false, "entries": [
     {"key": "telnet", "identity": {"by": "name", "value": "telnet"}, "create": false,
@@ -143,8 +142,8 @@ Deterministic RouterOS commands, one per line, after a =# rosform: RouterOS <ver
     {"key": "guest", "identity": {"by": "name", "value": "guest"}, "create": true,
      "properties": {"name": "guest", "master-interface": "WLAN20_Primary_5GHz"}}]},
   {"path": "/ip/address", "kind": "list", "ordered": false, "entries": [
-    {"key": "lan", "identity": {"by": "comment", "value": "rosform:lan"}, "create": true,
-     "properties": {"address": "172.16.20.1/24", "comment": "rosform:lan Primary LAN", "interface": "vlan20"}}]},
+    {"key": "lan", "identity": {"by": "values"}, "create": true,
+     "properties": {"address": "172.16.20.1/24", "comment": "Primary LAN", "interface": "vlan20"}}]},
   {"path": "/ip/firewall/filter", "kind": "list", "ordered": true, "entries": [
     {"identity": {"by": "position", "value": 0}, "create": true,
      "properties": {"action": "accept", "chain": "input", "protocol": "icmp"}}]}]}
@@ -152,7 +151,7 @@ Deterministic RouterOS commands, one per line, after a =# rosform: RouterOS <ver
 
 | Field                    | Meaning                                                                                    |
 |--------------------------+--------------------------------------------------------------------------------------------|
-| =format=                 | 1; a change that breaks readers raises it                                                  |
+| =format=                 | 2 (1 identified items without a name by a =rosform:<key>= comment tag); a change that breaks readers raises it |
 | =routeros=               | the schema's RouterOS version                                                              |
 | =menus=                  | only menus with something set, in script order                                             |
 | =path=, =kind=           | as in the schema                                                                           |
@@ -160,12 +159,11 @@ Deterministic RouterOS commands, one per line, after a =# rosform: RouterOS <ver
 | =properties=             | singleton values, or the values of one entry                                               |
 | =entries=                | in script order                                                                            |
 | =key=                    | the Nix attribute name (not on ordered entries)                                            |
-| =identity.by=            | =name= (=value=), =comment= (=value=, the tag the comment starts with), =find= (=where=), =position= (=value=, from 0) |
+| =identity.by=            | =name= (=value=), =values= (the entry's properties), =find= (=where=), =position= (=value=, from 0) |
 | =create=                 | =true=: the entry is added when missing (and may be removed when gone from the document); =false=: the item exists already and is only set |
 
 Property values are strings exactly as the script passes them to RouterOS, before quoting: =yes=/=no=
-for bools, decimal ints, comma-joined lists, raw values verbatim. The comment of a comment-identity
-entry already carries its tag. Unset properties are absent; what an absent property means (leave
+for bools, decimal ints, comma-joined lists, raw values verbatim. Unset properties are absent; what an absent property means (leave
 alone or reset to default) is for the provider to decide. =json= is =builtins.toJSON=: keys sorted,
 no whitespace.
 
@@ -174,7 +172,7 @@ no whitespace.
 
 | Test                                 | Checks                                                                    |
 |--------------------------------------+---------------------------------------------------------------------------|
-| =testRDachaMatchesExport=            | =tests/r-dacha.nix= renders the commands of =tests/r-dacha.export.rsc=, compared as canonical commands (=tests/rsc.nix=: order, quoting, =set name= vs =[ find name= ]=, =.role= and the comment tag normalised) |
+| =testRDachaMatchesExport=            | =tests/r-dacha.nix= renders the commands of =tests/r-dacha.export.rsc=, compared as canonical commands (=tests/rsc.nix=: order, quoting, =set name= vs =[ find name= ]= and =.role= normalised) |
 | =testRDachaKeepsRuleOrder=           | ordered menus keep the export's order                                     |
 | =testRDacha{Script,Document}IsGolden= | rendering equals the committed =tests/r-dacha.rsc= and =tests/r-dacha.json= |
 | =testDeterministic*=                 | the module order does not change the output                               |

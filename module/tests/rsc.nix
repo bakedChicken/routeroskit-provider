@@ -3,7 +3,7 @@
 #   "/ip/address add | address=10.0.0.1/24 interface=ether1"
 #   "/interface/wifi set find default-name=wifi1 | name=wlan1"
 # Bare item names in set become "find name=<name>", ".role" after "local.address" becomes
-# "local.role", and the rosform identity tag ("rosform:<key>") is dropped from comments.
+# "local.role".
 {lib}: let
   inherit (builtins) match split filter isList elemAt head length substring stringLength concatStringsSep;
 
@@ -35,18 +35,6 @@
         args = {};
       } (filter isList (split argRe s)))
     .args;
-
-  dropTag = args:
-    if args ? comment
-    then let
-      m = match "rosform:[^ ]+( (.*))?" args.comment;
-    in
-      if m == null
-      then args
-      else if elemAt m 1 == null
-      then removeAttrs args ["comment"]
-      else args // {comment = elemAt m 1;}
-    else args;
 
   render = args: concatStringsSep " " (lib.mapAttrsToList (n: v: "${n}=${v}") args);
 
@@ -114,7 +102,7 @@
     else let
       verb = head tail;
       s = selector verb (concatStringsSep " " (lib.drop 1 tail));
-      cmd = "${context} ${verb}${lib.optionalString (s.sel != "") " ${s.sel}"} | ${render (dropTag (parseArgs s.rest))}";
+      cmd = "${context} ${verb}${lib.optionalString (s.sel != "") " ${s.sel}"} | ${render (parseArgs s.rest)}";
     in
       acc
       // {
