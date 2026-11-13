@@ -64,6 +64,11 @@
         checks.build = config.packages.rosform-provider;
         checks.module = (import ./module {inherit pkgs;}).check;
         checks.release = config.packages.release;
+        checks.examples = import ./examples/check.nix {
+          inherit pkgs;
+          provider = config.packages.rosform-provider;
+          rosform = inputs.self;
+        };
 
         checks.go-test = pkgs.buildGoModule {
           pname = "rosform-go-test";
