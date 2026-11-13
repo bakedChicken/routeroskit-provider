@@ -364,4 +364,116 @@ in {
     interface.list.a.include = "b";
     interface.list.b.include = "a";
   };
+
+  # The bridge: OpenTofu configuration with the provider's resource and attribute names.
+  testBridgeProviderBlock = {
+    expr =
+      (eval [
+        {
+          rosform.provider = {
+            url = "https://192.0.2.1";
+            username = "rosform";
+            password_file = "/run/secrets/router";
+          };
+        }
+      ])
+      .tofu;
+    expected = {
+      terraform.required_providers.rosform.source = "bakedchicken/rosform";
+      provider.rosform = {
+        url = "https://192.0.2.1";
+        username = "rosform";
+        password_file = "/run/secrets/router";
+      };
+      resource = {};
+    };
+  };
+  testBridgeResources = {
+    expr =
+      (eval [
+        {
+          system.identity.name = "r1";
+          interface.vlan."vlan.20" = {
+            name = "vlan20";
+            interface = "bridge";
+            vlan-id = 20;
+          };
+          interface.ethernet.ether1.comment = "uplink";
+          interface.wifi.wifi1 = {
+            find.default-name = "wifi1";
+            name = "wlan1";
+            disabled = false;
+          };
+          ipv6.nd.default = {
+            find.default = true;
+            advertise-dns = "yes";
+          };
+          ip.address."1st lan" = {
+            address = "192.0.2.1/24";
+            interface = "vlan20";
+          };
+          ip.firewall.filter = [
+            {
+              chain = "input";
+              action = "accept";
+              dst-port = [22 80];
+              protocol = "tcp";
+              log = true;
+            }
+          ];
+        }
+      ])
+      .tofu
+      .resource;
+    expected = {
+      rosform_system_identity.this.name = "r1";
+      rosform_interface_vlan.vlan_20 = {
+        name = "vlan20";
+        interface = "bridge";
+        vlan_id = "20";
+      };
+      rosform_interface_ethernet.ether1 = {
+        name = "ether1";
+        comment = "uplink";
+      };
+      rosform_interface_wifi.wifi1 = {
+        find.default-name = "wifi1";
+        name = "wlan1";
+        disabled = false;
+      };
+      rosform_ipv6_nd.default = {
+        find.default = "true";
+        advertise_dns = "yes";
+      };
+      rosform_ip_address._1st_lan = {
+        address = "192.0.2.1/24";
+        interface = "vlan20";
+      };
+      rosform_ip_firewall_filter.this.rules = [
+        {
+          chain = "input";
+          action = "accept";
+          dst_port = "22,80";
+          protocol = "tcp";
+          log = true;
+        }
+      ];
+    };
+  };
+  testBridgeResourceName = {
+    expr = map rosform.resourceName ["vlan20" "LAN:bridge" "1" "_x" "a-b"];
+    expected = ["vlan20" "LAN_bridge" "_1" "_x" "a-b"];
+  };
+  testBridgeSameResourceName = {
+    expr =
+      (eval [
+        {
+          ip.address."a b".address = "192.0.2.1/24";
+          ip.address."a:b".address = "192.0.2.2/24";
+        }
+      ])
+      .tofuJson;
+    expectedError.type = "ThrownError";
+    expectedError.msg = "entry keys give the same resource name a_b";
+  };
 }

@@ -48,7 +48,7 @@ func Menus() ([]Menu, error) {
 // resourceMapMenu is one menu of the resource map.
 type resourceMapMenu struct {
 	Menu
-	// Attributes maps each settable property to its attribute name.
+	// Attributes maps each settable property, and the key, to its attribute name.
 	Attributes map[string]string `json:"attributes"`
 	// Bools are the settable properties whose attributes are booleans.
 	Bools []string `json:"bools"`
@@ -66,7 +66,7 @@ func ResourceMap() ([]byte, error) {
 	for _, m := range menus {
 		r := resourceMapMenu{Menu: m, Attributes: map[string]string{}, Bools: []string{}}
 		for _, p := range m.Props {
-			if !p.Settable {
+			if !p.Settable && p.Name != m.Key {
 				continue
 			}
 			r.Attributes[p.Name] = p.Attr

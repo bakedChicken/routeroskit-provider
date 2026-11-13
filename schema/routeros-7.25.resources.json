@@ -1053,6 +1053,7 @@
    "key": "name",
    "attributes": {
     "default-vlan-id": "default_vlan_id",
+    "name": "name",
     "vlan-header": "vlan_header",
     "vlan-mode": "vlan_mode"
    },
@@ -1063,7 +1064,8 @@
    "kind": "fixed",
    "key": "name",
    "attributes": {
-    "forwarding-override": "forwarding_override"
+    "forwarding-override": "forwarding_override",
+    "name": "name"
    },
    "bools": []
   },
@@ -2845,7 +2847,8 @@
    "kind": "fixed",
    "key": "name",
    "attributes": {
-    "comment": "comment"
+    "comment": "comment",
+    "name": "name"
    },
    "bools": []
   },
@@ -3779,6 +3782,7 @@
    "key": "name",
    "attributes": {
     "disabled": "disabled",
+    "name": "name",
     "ports": "ports",
     "sip-direct-media": "sip_direct_media",
     "sip-timeout": "sip_timeout"
@@ -3869,6 +3873,7 @@
    "key": "name",
    "attributes": {
     "disabled": "disabled",
+    "name": "name",
     "ports": "ports"
    },
    "bools": [
@@ -4449,6 +4454,7 @@
     "certificate": "certificate",
     "disabled": "disabled",
     "max-sessions": "max_sessions",
+    "name": "name",
     "port": "port",
     "tls-version": "tls_version",
     "vrf": "vrf"
@@ -7333,7 +7339,8 @@
    "kind": "fixed",
    "key": "name",
    "attributes": {
-    "disabled": "disabled"
+    "disabled": "disabled",
+    "name": "name"
    },
    "bools": [
     "disabled"
@@ -7459,6 +7466,7 @@
    "key": "name",
    "attributes": {
     "comment": "comment",
+    "name": "name",
     "value": "value"
    },
    "bools": []

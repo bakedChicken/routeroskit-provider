@@ -12,6 +12,7 @@ let
     schema = ./schema/routeros-7.25.json;   # a path, or the schema already parsed
     modules = [./router.nix];
     specialArgs = {};                       # optional, passed to the modules
+    resources = null;                       # optional: the provider's resource map (default: committed)
   };
 in {
   inherit (router) rsc json desired config options;
@@ -25,6 +26,8 @@ in {
 | =desired= | the same document as Nix data                              |
 | =config=  | the evaluated configuration                                |
 | =options= | the generated options                                      |
+| =tofu=    | OpenTofu configuration for the provider (Nix data)         |
+| =tofuJson= | the same as JSON, for =main.tf.json=                      |
 
 Modules receive =rosform.raw= as a module argument (see /Values/). =rosform.readSchema= reads a
 schema file; =evalRouter= uses it for paths.
@@ -167,6 +170,40 @@ for bools, decimal ints, comma-joined lists, raw values verbatim. Unset properti
 alone or reset to default) is for the provider to decide. =json= is =builtins.toJSON=: keys sorted,
 no whitespace.
 
+* The bridge to the provider (=tofu=)
+=bridge.nix= turns the desired-state document into OpenTofu configuration (JSON syntax) with the
+provider's resources. Resource types, kinds and attribute names come from the provider's resource
+map =schema/routeros-7.25.resources.json= (=go test ./internal/provider= checks it is what the
+provider generates), so the naming rules live in the provider only.
+
+#+begin_src nix
+rosform.provider = {
+  url = "https://192.0.2.1";
+  username = "rosform";
+  password_file = "/run/secrets/router";  # read by tofu at plan time
+  insecure = true;
+};
+#+end_src
+
+| Module entry                            | Resource                                   | Body                                    |
+|-----------------------------------------+--------------------------------------------+-----------------------------------------|
+| singleton                               | =rosform_system_identity.this=             | the properties                          |
+| named =list= entry                      | =rosform_interface_vlan.<key>=             | the properties (=name= among them)      |
+| =fixed= entry                           | =rosform_ip_service.<key>=                 | the properties and =name = <key>=       |
+| =list= entry without a name             | =rosform_ip_address.<key>=                 | the properties                          |
+| entry with =find=                       | as its menu                                | plus =find=, bools as ="true"=/="false"= |
+| ordered list                            | =rosform_ip_firewall_filter.this=          | =rules=, the entries in order           |
+
+Bool properties become Terraform bools; every other value stays the string the script would pass.
+A resource name is the entry key with each character other than letters, digits, =_= and =-=
+replaced by =_=, with a leading =_= when it does not start with a letter or =_=
+(=rosform.resourceName "LAN:bridge"= is =LAN_bridge=); two keys of one menu with the same
+resource name fail evaluation. Write =tofuJson= to =main.tf.json=:
+
+#+begin_src nix
+pkgs.writeText "main.tf.json" router.tofuJson
+#+end_src
+
 * Tests
 =tests/default.nix= holds the tests in nix-unit's format:
 
@@ -178,6 +215,7 @@ no whitespace.
 | =testDeterministic*=                 | the module order does not change the output                               |
 | =testIdentity*=, =testAddsAfter...=, =testQuoting=, =testRawValue=, =testGoodValues= | identities, ordering, quoting, accepted values |
 | =testBad*=, =testUnknown*=, =testInt*=, ... | bad values fail evaluation; nix-unit matches the error message      |
+| =testBridge*=                        | the OpenTofu configuration: provider block, resource and attribute names, find, rules |
 
 =tests/r-dacha.export.rsc= is r-dacha's export, anonymised and with secrets fixture-data-removed.invalid; the model takes
 the secrets as options (=secrets.*=) whose defaults are the placeholders. After a deliberate change to
