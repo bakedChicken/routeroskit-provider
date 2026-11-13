@@ -69,7 +69,11 @@ in
                   continue
               items = chr_rest("GET", path[1:])
               if menu["ordered"]:
-                  items = [i for i in items if i.get("dynamic") != "true" and i.get("builtin") != "true"]
+                  # Built-in items count only where an entry selects them with find.
+                  finds = [e["identity"]["where"] for e in menu["entries"] if e["identity"]["by"] == "find"]
+                  selected = lambda i: any(all(norm(i.get(k)) == norm(v) for k, v in w.items()) for w in finds)
+                  builtin = lambda i: i.get("default") == "true" or i.get("builtin") == "true" or "default-name" in i
+                  items = [i for i in items if i.get("dynamic") != "true" and (not builtin(i) or selected(i))]
                   if len(items) != len(menu["entries"]):
                       problems.append(f"{path}: {len(items)} items, want {len(menu['entries'])}")
                       continue

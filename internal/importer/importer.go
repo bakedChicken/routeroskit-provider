@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -162,6 +163,7 @@ func writable(p *rosschema.Property) bool {
 
 // entry is one module entry: a singleton's values, an item of a keyed menu, or a rule.
 type entry struct {
+	item  string            // the RouterOS .id of the item
 	key   string            // Nix attribute name (not for singletons and rules)
 	find  map[string]string // find, as RouterOS prints the values
 	props []arg             // the values, as RouterOS prints them over REST
@@ -368,6 +370,12 @@ func importMenu(ctx context.Context, c *client.Client, mi *menuInfo, cmds []comm
 			}
 		case cmd.Verb == "add":
 			it = next(cmd)
+		case r.Kind == "table" && cmd.Find == nil && isIndex(cmd.Name):
+			// set 1 ...: the item at that place in print order (a built-in item of an
+			// ordered menu, such as the template of /ip/ipsec/policy).
+			if n, _ := strconv.Atoi(cmd.Name); n < len(items) && items[n]["dynamic"] != "true" && !used[items[n].ID()] {
+				it = items[n]
+			}
 		default:
 			where := findOf(cmd, keyName)
 			for _, x := range static {
@@ -390,6 +398,15 @@ func importMenu(ctx context.Context, c *client.Client, mi *menuInfo, cmds []comm
 		var e entry
 		var pr []string
 		switch {
+		case r.Kind == "table" && cmd.Verb == "set":
+			// A built-in item of an ordered menu: a rule with find.
+			if cmd.Find != nil {
+				e.find = toMap(findOf(cmd, keyName))
+			} else if e.find = builtInFind(it); e.find == nil {
+				probs = append(probs, fmt.Sprintf("%s: export line %d sets an item that is not built-in; left out", mi.schema.Path, cmd.Line))
+				continue
+			}
+			e.props, pr = props(mi, "set", cmd.Args, it)
 		case r.Kind == "table":
 			e.props, pr = props(mi, "add", cmd.Args, it)
 		case cmd.Verb == "add" && r.Kind == "list":
@@ -431,6 +448,7 @@ func importMenu(ctx context.Context, c *client.Client, mi *menuInfo, cmds []comm
 			continue // nothing set: the module has no entry for it
 		}
 		e.id = it[keyName]
+		e.item = it.ID()
 		if r.Kind == "unkeyed" && e.find == nil {
 			if e.where = whereOf(mi, e.props, it, plain); e.where == nil {
 				probs = append(probs, fmt.Sprintf("%s: export line %d: no values select the item alone; left out", mi.schema.Path, cmd.Line))
@@ -440,6 +458,25 @@ func importMenu(ctx context.Context, c *client.Client, mi *menuInfo, cmds []comm
 		out.entries = append(out.entries, e)
 	}
 	return out, probs, nil
+}
+
+func isIndex(s string) bool {
+	_, err := strconv.Atoi(s)
+	return err == nil && s != "" && s[0] != '-' && s[0] != '+'
+}
+
+// builtInFind is the find that selects a built-in item: default=true, builtin=true or its
+// default-name. Nil when the item is not built-in.
+func builtInFind(it client.Item) map[string]string {
+	switch {
+	case it["default"] == "true":
+		return map[string]string{"default": "true"}
+	case it["builtin"] == "true":
+		return map[string]string{"builtin": "true"}
+	case it["default-name"] != "":
+		return map[string]string{"default-name": it["default-name"]}
+	}
+	return nil
 }
 
 // transient are items RouterOS adds by itself, exports as if they were configuration and drops
@@ -530,7 +567,17 @@ func importsOf(o menuOut) []Import {
 	case "singleton":
 		return []Import{{To: r.Type + ".this", ID: "."}}
 	case "table":
-		return []Import{{To: r.Type + ".this", ID: o.info.schema.Path}}
+		hints := map[string]any{}
+		for _, e := range o.entries {
+			if e.find != nil {
+				hints[e.item] = map[string]any{"find": e.find}
+			}
+		}
+		if len(hints) == 0 {
+			return []Import{{To: r.Type + ".this", ID: o.info.schema.Path}}
+		}
+		b, _ := json.Marshal(map[string]any{"path": o.info.schema.Path, "rules": hints})
+		return []Import{{To: r.Type + ".this", ID: string(b)}}
 	}
 	var out []Import
 	for _, e := range o.entries {

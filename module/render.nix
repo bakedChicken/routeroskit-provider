@@ -140,8 +140,17 @@
         base
         // {
           ordered = true;
-          entries =
-            lib.imap0 (i: e: {
+          entries = lib.imap0 (i: e:
+            if e.find != null
+            then {
+              identity = {
+                by = "find";
+                where = findOf m "entry ${toString (i + 1)}" e.find;
+              };
+              create = false;
+              properties = propsOf m "set" "entry ${toString (i + 1)}" e;
+            }
+            else {
               identity = {
                 by = "position";
                 value = i;
@@ -149,7 +158,7 @@
               create = true;
               properties = propsOf m "add" "entry ${toString (i + 1)}" e;
             })
-            value;
+          value;
         }
     else let
       es = entriesOf value;

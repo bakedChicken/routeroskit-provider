@@ -11,6 +11,7 @@ import (
 	rosschema "github.com/bakedChicken/rosform/schema"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
+	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
 )
@@ -658,5 +659,71 @@ func TestTableIDsChange(t *testing.T) {
 		if strings.HasPrefix(l, "PUT") || strings.HasPrefix(l, "DELETE") {
 			t.Errorf("apply after the ids changed made %s", l)
 		}
+	}
+}
+
+// TestTableBuiltIn: a rule with find selects a built-in item of an ordered menu (the template of
+// /ip/ipsec/policy): apply sets it and moves it into place, never adds or removes it; built-in
+// items no rule selects stay out of the table; an import id's hints bring a built-in item in.
+func TestTableBuiltIn(t *testing.T) {
+	ctx := context.Background()
+	f, c := newFakeRouter(t)
+	f.next = 0x10
+	f.lists["/ip/ipsec/policy"] = []client.Item{
+		{".id": "*FFFFFF", "default": "true", "template": "true", "dynamic": "false", "dst-address": "::/0", "src-address": "::/0", "group": "default"},
+		{".id": "*1", "dynamic": "false", "dst-address": "10.9.0.0/16", "src-address": "10.8.0.0/16", "comment": "stray"},
+	}
+	spec := specByType(t, "ip_ipsec_policy")
+	r := &tableResource{spec: spec, client: c}
+	tmpl := withFind(rule(spec, "dst_address", "192.0.2.10/8", "src_address", "192.0.2.10/8"), "default", "true")
+	p1 := rule(spec, "dst_address", "10.3.0.0/16", "src_address", "10.2.0.0/16", "action", "none", "comment", "p1")
+	p1["find"] = types.MapNull(types.StringType)
+	cfg := []values{p1, tmpl}
+	state, priv, err := r.apply(ctx, cfg, r.plannedRules(cfg, nil), nil, tablePrivate{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := f.lists["/ip/ipsec/policy"]
+	if got := f.ids("/ip/ipsec/policy"); len(got) != 2 || got[1] != "*FFFFFF" || items[0]["comment"] != "p1" {
+		t.Fatalf("router after apply: %v", items)
+	}
+	if items[1]["dst-address"] != "192.0.2.10/8" {
+		t.Errorf("template not set: %v", items[1])
+	}
+	read, priv2 := r.readRules(slices.Clone(items), state, priv)
+	if !sameRules(read, state) || !sameRules(r.plannedRules(cfg, read), read) {
+		t.Fatalf("refresh: %v", read)
+	}
+
+	// Without the template rule the template is left alone and out of the table.
+	cfg2 := []values{p1}
+	state2, _, err := r.apply(ctx, cfg2, r.plannedRules(cfg2, read), read, priv2)
+	if err != nil || len(state2) != 1 || len(f.ids("/ip/ipsec/policy")) != 2 {
+		t.Fatalf("apply without the template: %v %v %v", state2, err, f.lists["/ip/ipsec/policy"])
+	}
+	if got, _ := r.readRules(slices.Clone(f.lists["/ip/ipsec/policy"]), nil, tablePrivate{}); len(got) != 1 {
+		t.Errorf("an import without hints reads the template: %v", got)
+	}
+
+	// An import id's hint names the template's find.
+	got, _ := r.readRules(slices.Clone(f.lists["/ip/ipsec/policy"]), nil, tablePrivate{Hints: map[string]ruleHint{"*FFFFFF": {Find: map[string]string{"default": "true"}}}})
+	if len(got) != 2 || findOf(got[1])["default"] != "true" || got[1]["dst_address"].(types.String).ValueString() != "192.0.2.10/8" {
+		t.Fatalf("import with hints: %v", got)
+	}
+	if !sameRules(r.plannedRules(cfg, got), got) {
+		t.Errorf("plan after an import with hints is not empty")
+	}
+
+	// Destroy removes everything but the template.
+	var resp resource.DeleteResponse
+	r.Delete(ctx, resource.DeleteRequest{}, &resp)
+	if resp.Diagnostics.HasError() || !slices.Equal(f.ids("/ip/ipsec/policy"), []string{"*FFFFFF"}) {
+		t.Errorf("destroy: %v %v", resp.Diagnostics, f.ids("/ip/ipsec/policy"))
+	}
+
+	// A find that selects nothing fails.
+	bad := []values{withFind(rule(spec), "default-name", "nope")}
+	if _, _, err := r.apply(ctx, bad, r.plannedRules(bad, nil), nil, tablePrivate{}); err == nil || !strings.Contains(err.Error(), "selects 0 items") {
+		t.Errorf("bad find: %v", err)
 	}
 }

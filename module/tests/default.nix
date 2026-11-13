@@ -388,8 +388,58 @@ in {
       };
     };
   };
-  testFindInOrderedMenu = failsWith "find' does not exist" {
-    ip.firewall.filter = [{find.comment = "x";}];
+  # A built-in item of an ordered menu (the template of /ip/ipsec/policy) is a rule with find:
+  # set in place, never added, and in the list where it stands among the rules.
+  testFindInOrderedMenu = {
+    expr = let
+      r = eval [
+        {
+          ip.ipsec.policy = [
+            {
+              action = "none";
+              dst-address = "10.3.0.0/16";
+              src-address = "10.2.0.0/16";
+            }
+            {
+              find.default = true;
+              dst-address = "192.0.2.10/8";
+            }
+          ];
+        }
+      ];
+    in {
+      inherit (r) rsc;
+      identities = map (e: e.identity) (builtins.head r.desired.menus).entries;
+      rules = r.tofu.resource.rosform_ip_ipsec_policy.this.rules;
+    };
+    expected = {
+      rsc = ''
+        # rosform: RouterOS 7.25
+        /ip ipsec policy add action=none dst-address=10.3.0.0/16 src-address=10.2.0.0/16
+        /ip ipsec policy set [ find default=yes ] dst-address=192.0.2.10/8
+      '';
+      identities = [
+        {
+          by = "position";
+          value = 0;
+        }
+        {
+          by = "find";
+          where.default = "yes";
+        }
+      ];
+      rules = [
+        {
+          action = "none";
+          dst_address = "10.3.0.0/16";
+          src_address = "10.2.0.0/16";
+        }
+        {
+          find.default = "true";
+          dst_address = "192.0.2.10/8";
+        }
+      ];
+    };
   };
   testReferenceCycle = failsWith "refer to each other in a cycle" {
     interface.list.a.include = "b";

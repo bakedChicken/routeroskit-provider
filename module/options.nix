@@ -61,15 +61,14 @@
       example = {default-name = "ether1";};
       description = ''
         Selects an item of ${m.path} that already exists (a default or built-in one) by its
-        readable properties. The entry is then set, never added or removed.
+        readable properties. The entry is then set, never added or removed; in an ordered menu
+        it keeps its place in the list.
       '';
     };
 
   entryType = m:
     t.submodule {
-      options =
-        propOptions m
-        // lib.optionalAttrs (!(isOrdered m)) {find = findOption m;};
+      options = propOptions m // {find = findOption m;};
     };
 
   # Options a menu contributes to its parent's submodule: itself and its hoisted children.

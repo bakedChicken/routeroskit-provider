@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"sort"
@@ -23,6 +24,10 @@ import (
 // it removes items that are not in the list, sets changed ones, adds new ones and moves items
 // until the order matches. Dynamic items are neither read nor touched.
 //
+// Built-in items (the template of /ip/ipsec/policy, the main VRF of /ip/vrf) are never added or
+// removed. A rule with find selects one: apply sets its values and moves it into place like any
+// other rule. Built-in items that no rule selects are left out of the table.
+//
 // Rules carry no id in the configuration, so a rule of the configuration is matched to a rule of
 // the prior state (and through the private state to a router item) by content; see matchRules.
 type tableResource struct {
@@ -39,6 +44,14 @@ var (
 // tablePrivate is the private state of a table: one entry per rule in state, in the same order.
 type tablePrivate struct {
 	Rules []rulePrivate `json:"rules"`
+	// Hints come from a JSON import id, by RouterOS .id, for the first refresh after an import.
+	Hints map[string]ruleHint `json:"hints,omitempty"`
+}
+
+// ruleHint says what an import id knows of a rule that the router cannot tell: the find that
+// selects a built-in item.
+type ruleHint struct {
+	Find map[string]string `json:"find,omitempty"`
 }
 
 type rulePrivate struct {
@@ -65,6 +78,7 @@ func (r *tableResource) ruleType() types.ObjectType {
 	for _, p := range r.props() {
 		typ[p.Attr] = p.attrType()
 	}
+	typ["find"] = types.MapType{ElemType: types.StringType}
 	return types.ObjectType{AttrTypes: typ}
 }
 
@@ -77,6 +91,12 @@ func (r *tableResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 		} else {
 			rule[p.Attr] = schema.StringAttribute{Optional: true, Computed: true, Sensitive: p.Sensitive, Description: desc, Validators: p.validators()}
 		}
+	}
+	rule["find"] = schema.MapAttribute{
+		ElementType: types.StringType,
+		Optional:    true,
+		Description: "Selects a built-in item (a default one, such as the template of /ip/ipsec/policy) by its properties, " +
+			`such as {default = "true"}. The rule sets its values and its place; it is never added or removed.`,
 	}
 	resp.Schema = schema.Schema{
 		Description: resourceDescription(r.spec),
@@ -132,6 +152,8 @@ func (r *tableResource) rulesValue(rules []values) types.List {
 }
 
 // matchRules pairs each configured rule with a prior rule (index into prior) or -1 for a new one.
+// A rule with find only matches a prior rule with the same find, a rule without find only one
+// without.
 //
 //  1. Content: a prior rule matches when it has every value the configured rule sets. Rules that
 //     set more properties are matched first, so a general rule does not take a specific rule's
@@ -162,7 +184,7 @@ func matchRules(props []prop, cfg, prior []values) []int {
 	sort.SliceStable(order, func(a, b int) bool { return setCount(cfg[order[a]]) > setCount(cfg[order[b]]) })
 	for _, i := range order {
 		for j := range prior {
-			if used[j] || !covers(props, cfg[i], prior[j], func(prop) bool { return true }) {
+			if used[j] || !sameFind(cfg[i], prior[j]) || !covers(props, cfg[i], prior[j], func(prop) bool { return true }) {
 				continue
 			}
 			match[i], used[j] = j, true
@@ -184,7 +206,7 @@ func matchRules(props []prop, cfg, prior []values) []int {
 			continue
 		}
 		for j := range prior {
-			if used[j] || !c.Equal(prior[j][comment.Attr]) || !covers(props, cfg[i], prior[j], func(p prop) bool { return p.CreateOnly }) {
+			if used[j] || !sameFind(cfg[i], prior[j]) || !c.Equal(prior[j][comment.Attr]) || !covers(props, cfg[i], prior[j], func(p prop) bool { return p.CreateOnly }) {
 				continue
 			}
 			match[i], used[j] = j, true
@@ -192,6 +214,20 @@ func matchRules(props []prop, cfg, prior []values) []int {
 		}
 	}
 	return match
+}
+
+// sameFind reports whether two rules have the same find, or neither has one.
+func sameFind(a, b values) bool {
+	fa, fb := findOf(a), findOf(b)
+	if (fa == nil) != (fb == nil) || len(fa) != len(fb) {
+		return false
+	}
+	for k, v := range fa {
+		if w, ok := fb[k]; !ok || w != v {
+			return false
+		}
+	}
+	return true
 }
 
 // covers reports whether prior has every value cfg sets, among the properties sel selects.
@@ -244,21 +280,21 @@ func (r *tableResource) plannedRules(cfg, prior []values) []values {
 				out[p.Attr] = p.unknown()
 			}
 		}
+		out["find"] = findValue(rule)
 		planned[i] = out
 	}
 	return planned
 }
 
-// staticItems lists the items apply manages: every item that is neither dynamic nor built-in
-// (a default item such as the template of /ip/ipsec/policy), in router order.
-func (r *tableResource) staticItems(ctx context.Context) ([]client.Item, error) {
+// list lists the items of the menu that are not dynamic, built-in ones included, in router order.
+func (r *tableResource) list(ctx context.Context) ([]client.Item, error) {
 	items, err := r.client.List(ctx, r.spec.Path)
 	if err != nil {
 		return nil, err
 	}
 	out := items[:0]
 	for _, it := range items {
-		if it["dynamic"] != "true" && !builtIn(it) {
+		if it["dynamic"] != "true" {
 			out = append(out, it)
 		}
 	}
@@ -270,7 +306,7 @@ func (r *tableResource) staticItems(ctx context.Context) ([]client.Item, error) 
 func (r *tableResource) apply(ctx context.Context, cfg, plan, prior []values, priv tablePrivate) ([]values, tablePrivate, error) {
 	props := r.props()
 	match := matchRules(props, cfg, prior)
-	items, err := r.staticItems(ctx)
+	items, err := r.list(ctx)
 	if err != nil {
 		return nil, priv, err
 	}
@@ -281,17 +317,34 @@ func (r *tableResource) apply(ctx context.Context, cfg, plan, prior []values, pr
 
 	ids := make([]string, len(cfg))
 	keep := map[string]bool{}
-	for i, j := range match {
-		if j < 0 || j >= len(priv.Rules) {
+	for i := range cfg {
+		where := findOf(cfg[i])
+		if where == nil {
 			continue
 		}
-		if _, ok := byID[priv.Rules[j].ID]; ok {
-			ids[i] = priv.Rules[j].ID
-			keep[ids[i]] = true
+		var found []client.Item
+		for _, it := range items {
+			if !keep[it.ID()] && matchesWhere(it, where) {
+				found = append(found, it)
+			}
+		}
+		if len(found) != 1 {
+			return nil, priv, fmt.Errorf("rule %d: find %s selects %d items of %s; it must select one", i+1, whereString(where), len(found), r.spec.Path)
+		}
+		ids[i] = found[0].ID()
+		keep[ids[i]] = true
+	}
+	for i, j := range match {
+		if ids[i] != "" || j < 0 || j >= len(priv.Rules) {
+			continue
+		}
+		if id := priv.Rules[j].ID; byID[id] != nil && !keep[id] && !builtIn(byID[id]) {
+			ids[i] = id
+			keep[id] = true
 		}
 	}
 	for _, it := range items {
-		if !keep[it.ID()] {
+		if !keep[it.ID()] && !builtIn(it) {
 			if err := r.client.Remove(ctx, r.spec.Path, it.ID()); err != nil && !client.IsNotFound(err) {
 				return nil, priv, err
 			}
@@ -316,7 +369,7 @@ func (r *tableResource) apply(ctx context.Context, cfg, plan, prior []values, pr
 		for _, p := range props {
 			have, ok := toRouter(p.fromRouter(cur))
 			same := ok && have == args[p.Name]
-			if !same && cfg[i][p.Attr].Equal(prior[j][p.Attr]) && priv.Rules[j].Raw.unchanged(p, cur) {
+			if !same && j >= 0 && j < len(priv.Rules) && cfg[i][p.Attr].Equal(prior[j][p.Attr]) && priv.Rules[j].Raw.unchanged(p, cur) {
 				same = true
 			}
 			if same || p.CreateOnly {
@@ -333,7 +386,7 @@ func (r *tableResource) apply(ctx context.Context, cfg, plan, prior []values, pr
 		return nil, priv, err
 	}
 
-	items, err = r.staticItems(ctx)
+	items, err = r.list(ctx)
 	if err != nil {
 		return nil, priv, err
 	}
@@ -356,16 +409,18 @@ func (r *tableResource) apply(ctx context.Context, cfg, plan, prior []values, pr
 				out[p.Attr] = p.fromRouter(it)
 			}
 		}
+		out["find"] = findValue(cfg[i])
 		rules[i] = out
 		next.Rules[i] = rulePrivate{ID: ids[i], Raw: recordRaw(props, cfg[i], it)}
 	}
 	return rules, next, nil
 }
 
-// reorder moves items until the router's static items are in the order of ids. For each
-// position from the top, the wanted item is moved in front of the item that is there.
+// reorder moves items until the wanted items are in the order of ids. For each position from the
+// top, the wanted item is moved in front of the wanted item that is there; items that are not
+// wanted (built-in items no rule selects) stay where they are among them.
 func (r *tableResource) reorder(ctx context.Context, ids []string) error {
-	items, err := r.staticItems(ctx)
+	items, err := r.list(ctx)
 	if err != nil {
 		return err
 	}
@@ -454,7 +509,7 @@ func (r *tableResource) Read(ctx context.Context, req resource.ReadRequest, resp
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	items, err := r.staticItems(ctx)
+	items, err := r.list(ctx)
 	if err != nil {
 		resp.Diagnostics.AddError("Reading "+r.spec.Path, err.Error())
 		return
@@ -465,26 +520,36 @@ func (r *tableResource) Read(ctx context.Context, req resource.ReadRequest, resp
 	resp.Diagnostics.Append(setPrivate(ctx, resp.Private, next)...)
 }
 
-// readRules turns the static items into the rules state; see Read.
+// readRules turns the items into the rules state; see Read. A built-in item enters the state
+// only as a rule with find: the prior rule whose find selects it, or, after an import, the one
+// the import id names.
 func (r *tableResource) readRules(items []client.Item, prior []values, priv tablePrivate) ([]values, tablePrivate) {
 	props := r.props()
 	known := len(priv.Rules) == len(prior)
-	used := make([]bool, len(priv.Rules))
+	used := make([]bool, len(prior))
 	byID := map[string]int{}
 	if known {
 		for j, rp := range priv.Rules {
 			byID[rp.ID] = j
 		}
 	}
+	byFind := func(it client.Item) int {
+		for j := range prior {
+			if w := findOf(prior[j]); !used[j] && w != nil && matchesWhere(it, w) {
+				return j
+			}
+		}
+		return -1
+	}
 	find := func(it client.Item) int {
 		if !known {
 			return -1
 		}
-		if j, ok := byID[it.ID()]; ok && !used[j] {
+		if j, ok := byID[it.ID()]; ok && !used[j] && findOf(prior[j]) == nil {
 			return j
 		}
 		for j, rp := range priv.Rules {
-			if used[j] || len(rp.Raw) == 0 {
+			if used[j] || len(rp.Raw) == 0 || findOf(prior[j]) != nil {
 				continue
 			}
 			same := true
@@ -505,12 +570,23 @@ func (r *tableResource) readRules(items []client.Item, prior []values, priv tabl
 	rules := make([]values, 0, len(items))
 	next := tablePrivate{Rules: make([]rulePrivate, 0, len(items))}
 	for _, it := range items {
-		j := find(it)
+		j := byFind(it)
+		hint, hinted := priv.Hints[it.ID()]
+		switch {
+		case j >= 0:
+		case hinted && hint.Find != nil:
+		case builtIn(it):
+			continue // no rule selects it
+		default:
+			j = find(it)
+		}
 		out := values{}
 		rp := rulePrivate{ID: it.ID()}
 		if j >= 0 {
 			used[j] = true
-			rp.Raw = priv.Rules[j].Raw
+			if known {
+				rp.Raw = priv.Rules[j].Raw
+			}
 		}
 		for _, p := range props {
 			if j >= 0 {
@@ -519,20 +595,40 @@ func (r *tableResource) readRules(items []client.Item, prior []values, priv tabl
 				out[p.Attr] = p.fromRouter(it)
 			}
 		}
+		switch {
+		case j >= 0:
+			out["find"] = findValue(prior[j])
+		case hinted && hint.Find != nil:
+			out["find"] = stringMap(hint.Find)
+		default:
+			out["find"] = types.MapNull(types.StringType)
+		}
 		rules = append(rules, out)
 		next.Rules = append(next.Rules, rp)
 	}
 	return rules, next
 }
 
-// Delete removes every static item: the resource owns the whole table.
+// stringMap is a map of strings as a Terraform map value.
+func stringMap(m map[string]string) types.Map {
+	elems := map[string]attr.Value{}
+	for k, v := range m {
+		elems[k] = types.StringValue(v)
+	}
+	return types.MapValueMust(types.StringType, elems)
+}
+
+// Delete removes every static item but the built-in ones: the resource owns the whole table.
 func (r *tableResource) Delete(ctx context.Context, _ resource.DeleteRequest, resp *resource.DeleteResponse) {
 	if !r.checkClient(&resp.Diagnostics) {
 		return
 	}
-	items, err := r.staticItems(ctx)
+	items, err := r.list(ctx)
 	if err == nil {
 		for _, it := range items {
+			if builtIn(it) {
+				continue
+			}
 			if err = r.client.Remove(ctx, r.spec.Path, it.ID()); err != nil && !client.IsNotFound(err) {
 				break
 			}
@@ -544,12 +640,31 @@ func (r *tableResource) Delete(ctx context.Context, _ resource.DeleteRequest, re
 	}
 }
 
-// ImportState takes the menu path, with or without slashes at either end (/ip/firewall/filter).
+// tableImportID is a JSON import id of a table: the menu path and, by RouterOS .id, what the
+// router cannot tell of a rule: {"path": "/ip/ipsec/policy", "rules": {"*FFFFFF": {"find":
+// {"default": "true"}}}}.
+type tableImportID struct {
+	Path  string              `json:"path"`
+	Rules map[string]ruleHint `json:"rules"`
+}
+
+// ImportState takes the menu path, with or without slashes at either end (/ip/firewall/filter),
+// or a JSON object with the path and hints for rules (tableImportID).
 func (r *tableResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
-	if "/"+strings.Trim(req.ID, "/") != r.spec.Path {
+	id := tableImportID{Path: req.ID}
+	if strings.HasPrefix(strings.TrimSpace(req.ID), "{") {
+		if err := json.Unmarshal([]byte(req.ID), &id); err != nil {
+			resp.Diagnostics.AddError("Bad import id", "The JSON import id: "+err.Error())
+			return
+		}
+	}
+	if "/"+strings.Trim(id.Path, "/") != r.spec.Path {
 		resp.Diagnostics.AddError("Bad import id", "Import "+r.spec.TypeName+" with the menu path "+r.spec.Path+".")
 		return
 	}
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), r.spec.Path)...)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("rules"), r.rulesValue(nil))...)
+	if len(id.Rules) > 0 {
+		resp.Diagnostics.Append(setPrivate(ctx, resp.Private, tablePrivate{Hints: id.Rules})...)
+	}
 }

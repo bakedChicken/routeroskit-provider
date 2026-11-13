@@ -56,7 +56,9 @@ properties are not options; every other property is an option that defaults to =
 - An entry of a =list= or =fixed= menu may have =find=, an attrset of readable properties that
   selects an item the router already has (a default or built-in one). That entry is set, never
   added or removed: =interface.wifi.wifi1.find.default-name = "wifi1";=,
-  =ip.ipsec.profile.default.find.default = true;=. Ordered menus have no =find=.
+  =ip.ipsec.profile.default.find.default = true;=. In an ordered menu an entry with =find=
+  selects a built-in item (=ip.ipsec.policy= with ={ find.default = true; ... }= for the
+  template): it is set in place and keeps its position in the list.
 
 * Values
 A property takes a Nix bool (=yes=/=no=), int, string, or a list of these where the property takes
@@ -101,6 +103,7 @@ A later apply or diff finds each entry on the router by its /identity/:
 | =list= entry, menu has a =name= property    | =name=    | =name=, which defaults to the key                 |
 | =list= entry, menu has no =name= property   | =values=  | its values (the provider keeps its =.id=)        |
 | ordered =list= entry                        | =position=| its place among the non-dynamic items             |
+| ordered =list= entry with =find=            | =find=    | the =find= properties; set only, placed by the provider |
 
 - A fixed menu's key is =name= where its items have one, else the read-only property named
   after the menu (=/queue/interface=: =interface=), as the provider decides (README.org,
@@ -134,7 +137,8 @@ Deterministic RouterOS commands, one per line, after a =# rosform: RouterOS <ver
 - The script makes a router that has none of the added items match the configuration: a factory
   CHR or a router after =/system reset-configuration no-defaults=yes=. It does not remove items or
   update ones that exist; reconciling a configured router is the provider's job, through the
-  document below.
+  document below. Nor does it move items: a built-in item of an ordered menu is set where it
+  stands; the provider moves it into its place.
 
 * The desired-state document (=json=, format 2)
 #+begin_src json
@@ -196,7 +200,7 @@ rosform.provider = {
 | =fixed= entry                           | =rosform_ip_service.<key>=                 | the properties and the key (=name = <key>=) |
 | =list= entry without a name             | =rosform_ip_address.<key>=                 | the properties                          |
 | entry with =find=                       | as its menu                                | plus =find=, bools as ="true"=/="false"= |
-| ordered list                            | =rosform_ip_firewall_filter.this=          | =rules=, the entries in order           |
+| ordered list                            | =rosform_ip_firewall_filter.this=          | =rules=, the entries in order (=find= as above) |
 
 Bool properties become Terraform bools; every other value stays the string the script would pass.
 A resource name is the entry key with each character other than letters, digits, =_= and =-=

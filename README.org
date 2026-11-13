@@ -160,8 +160,8 @@ An item resource never stores RouterOS's =.id= as its identity: ids change acros
   ={"address": "192.0.2.1/24", "interface": "ether1"}=.
 
 Built-in items (=default=, =builtin= or a =default-name=) are never added or removed: a named
-resource whose item is built-in adopts it on create and leaves it on destroy, and ordered tables
-leave them out (=/ip/ipsec/policy='s template). A create-only property (in =add=, not in =set=) is
+resource whose item is built-in adopts it on create and leaves it on destroy, and an ordered
+table holds one only as a rule with =find= (below). A create-only property (in =add=, not in =set=) is
 never sent to =set=; changing one replaces the item.
 
 ** Properties not in the configuration are not managed
@@ -191,9 +191,16 @@ whose =rules= list is the table's static items, in order. Apply makes the router
 removes static items that are not in it (also ones added outside tofu), sets changed items, adds new
 ones at the end and then moves items until the order matches. Dynamic items are not read or touched.
 
+Built-in items of an ordered menu (=/ip/ipsec/policy='s template, =/ip/vrf='s =main=) are never
+added or removed. A rule with =find= selects one, ={default = "true"}=: apply sets its values and
+moves it into its place in the list like any other rule; destroy leaves it. Built-in items no
+rule selects are left out of the table and stay where they are, so a table can be described
+fully, built-in items included, or without them.
+
 Rules have no id in the configuration, so each configured rule is matched to a rule in state:
 first by content (the state rule has every value the configured rule sets; rules that set more
-properties match first), then by an equal =comment=, which updates the rule in place and keeps its
+properties match first; a rule with =find= only matches one with the same =find=), then by an
+equal =comment=, which updates the rule in place and keeps its
 counters. A rule that matches neither is added, and unmatched state rules are removed. Reordering
 the list only moves items. Through private state each state rule knows its router =.id=; if the ids
 changed (a reboot), refresh finds the items again by the values recorded at the last apply.
@@ -221,6 +228,12 @@ tofu plan   # N to import, 0 to add, 0 to change, 0 to destroy
 tofu apply  # imports; afterwards the import blocks can go
 #+end_src
 
+RouterOS exports a changed built-in item of an ordered menu by its number in print order
+(=/ip ipsec policy set 1 dst-address=...=). It becomes a rule with the =find= that selects it
+(=default=, =builtin= or =default-name=), and the table's import id says which item that is,
+since the router cannot: ={"path": "/ip/ipsec/policy", "rules": {"*FFFFFF": {"find": {"default":
+"true"}}}}=. The ids in it are the router's at import time.
+
 It only reads. The router writes a terse =/export= to a file, which is read over REST
 (=/file/read=) and removed; the export says which properties differ from the defaults, REST gives
 their values as RouterOS prints them (what the provider compares). For every =add= and =set= line
@@ -234,6 +247,7 @@ of a menu the provider has a resource for:
 | built-in item (=set [ find ... ]=)     | =<menu>.<name or default>= with =find=           | ={"find": {...}}=            |
 | item without a name                    | =<menu>.<comment or values>=                      | JSON of values that select it |
 | rule of an ordered menu                | an element of the =<menu>= list, in router order  | the menu path                 |
+| built-in item of an ordered menu (=set 1=) | an element with =find=, in router order       | JSON with path and finds      |
 
 Sensitive values (passwords, keys) are not exported and so not imported: the provider leaves them
 unmanaged until the module sets them. Values the module's types cannot take as RouterOS prints

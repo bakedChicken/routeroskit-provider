@@ -186,3 +186,61 @@ func TestImportFixedByKey(t *testing.T) {
 		t.Errorf("imports: %v", res.Imports)
 	}
 }
+
+// itemsRouter serves the given items per menu over REST.
+func itemsRouter(t *testing.T, lists map[string][]client.Item) *client.Client {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		items := lists[strings.TrimPrefix(r.URL.Path, "/rest")]
+		if items == nil {
+			items = []client.Item{}
+		}
+		_ = json.NewEncoder(rw).Encode(items)
+	}))
+	t.Cleanup(srv.Close)
+	c, err := client.New(client.Config{URL: srv.URL, Retries: -1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// TestImportTableBuiltIn: RouterOS exports a changed built-in item of an ordered menu as "set
+// <number>" (the template of /ip/ipsec/policy, here after another policy); it imports as a rule
+// with find, in router order, and the import id names the item's find by its .id.
+func TestImportTableBuiltIn(t *testing.T) {
+	export := "/ip ipsec policy add action=none comment=p2 dst-address=10.3.0.0/16 src-address=10.2.0.0/16\n" +
+		"/ip ipsec policy set 1 comment=tmpl dst-address=192.0.2.10/8 src-address=192.0.2.10/8\n"
+	c := itemsRouter(t, map[string][]client.Item{"/ip/ipsec/policy": {
+		{".id": "*1000001", "action": "none", "comment": "p2", "dst-address": "10.3.0.0/16", "src-address": "10.2.0.0/16", "dynamic": "false"},
+		{".id": "*FFFFFF", "default": "true", "template": "true", "comment": "tmpl", "dst-address": "192.0.2.10/8", "src-address": "192.0.2.10/8", "dynamic": "false"},
+	}})
+	res, err := Run(context.Background(), c, export)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Problems) > 0 {
+		t.Errorf("problems: %v", res.Problems)
+	}
+	want := `  ip.ipsec.policy = [
+    {
+      action = "none";
+      comment = "p2";
+      dst-address = "10.3.0.0/16";
+      src-address = "10.2.0.0/16";
+    }
+    {
+      find.default = true;
+      comment = "tmpl";
+      dst-address = "192.0.2.10/8";
+      src-address = "192.0.2.10/8";
+    }
+  ];
+`
+	if !strings.Contains(res.Nix, want) {
+		t.Errorf("module:\n%s", res.Nix)
+	}
+	if len(res.Imports) != 1 || res.Imports[0].ID != `{"path":"/ip/ipsec/policy","rules":{"*FFFFFF":{"find":{"default":"true"}}}}` {
+		t.Errorf("imports: %v", res.Imports)
+	}
+}

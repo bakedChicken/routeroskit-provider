@@ -78,11 +78,19 @@ in
       }
 
 
+      policies = [
+          {"action": "none", "dst_address": "10.3.0.0/16", "src_address": "10.2.0.0/16", "comment": "p2"},
+          {"find": {"default": "true"}, "dst_address": "192.0.2.10/8", "src_address": "192.0.2.10/8"},
+      ]
+
+
       def resources(order, extra_addresses={}):
           return {
               "rosform_system_identity": {"this": {"name": "rosform-m3"}},
               "rosform_ip_address": {**addresses, **extra_addresses},
               "rosform_ip_firewall_filter": {"this": {"rules": [rules[n] for n in order]}},
+              # An ordered menu with its built-in template, set in place and kept last.
+              "rosform_ip_ipsec_policy": {"this": {"rules": policies}},
               # A fixed menu keyed by interface, not name.
               "rosform_queue_interface": {"ether1": {"interface": "ether1", "queue": "ethernet-default"}},
           }
@@ -103,6 +111,9 @@ in
           t.assertEqual(filt[1]["action"], "drop")
           queues = {q["interface"]: q["queue"] for q in chr_rest("GET", "queue/interface")}
           t.assertEqual(queues["ether1"], "ethernet-default")
+          pol = chr_rest("GET", "ip/ipsec/policy")
+          t.assertEqual([(p.get("comment"), p.get("default")) for p in pol], [("p2", None), (None, "true")])
+          t.assertEqual(pol[1]["dst-address"], "192.0.2.10/8")
 
       with subtest("re-plan is empty"):
           assert_empty_plan()
@@ -115,6 +126,12 @@ in
           t.assertEqual([r.get("comment") for r in filt], ["ssh", "est", "invalid"])
           # Moved, not re-created.
           t.assertEqual({r["comment"]: r[".id"] for r in filt}, ids_before)
+          assert_empty_plan()
+
+      with subtest("an ordered menu with a built-in item imports to an empty plan"):
+          template = chr_rest("GET", "ip/ipsec/policy")[1][".id"]
+          client.succeed("cd /work && TF_CLI_CONFIG_FILE=/etc/tofurc tofu state rm rosform_ip_ipsec_policy.this")
+          tofu("import", "rosform_ip_ipsec_policy.this", json.dumps({"path": "/ip/ipsec/policy", "rules": {template: {"find": {"default": "true"}}}}))
           assert_empty_plan()
 
       with subtest("items removed and added again outside tofu are found by their values"):
@@ -166,6 +183,9 @@ in
           tofu("destroy", "-auto-approve")
           t.assertEqual(m3_addresses(), {})
           t.assertEqual(static_filter(), [])
+          # Built-in items stay, set as they were.
+          pol = chr_rest("GET", "ip/ipsec/policy")
+          t.assertEqual([(p.get("default"), p["dst-address"]) for p in pol], [("true", "192.0.2.10/8")])
           # Fixed items stay as they are, like singletons.
           t.assertEqual({q["interface"]: q["queue"] for q in chr_rest("GET", "queue/interface")}["ether1"], "ethernet-default")
           # A singleton cannot be removed: destroy leaves the identity as it is.

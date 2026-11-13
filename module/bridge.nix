@@ -74,7 +74,7 @@ in {
       if m.kind == "singleton"
       then {this = props m.properties;}
       else if r.kind == "table"
-      then {this.rules = map (e: props e.properties) entries;}
+      then {this.rules = map entryBody entries;}
       else if dups != []
       then fail m.path "entry keys give the same resource name ${concatStringsSep ", " dups}"
       else listToAttrs named;
