@@ -22,11 +22,12 @@
       }: {
         packages.rosform-provider = pkgs.buildGoModule {
           pname = "terraform-provider-rosform";
-          version = "0.0.0";
+          # OpenTofu ignores version 0.0.0 in a filesystem mirror.
+          version = "0.1.0";
           src = ./.;
-          vendorHash = null;
+          vendorHash = "sha256-PpaARkFJFzGri16yKav5Z2Yf0grltsRqM9G08J+IUm4=";
           subPackages = ["cmd/terraform-provider-rosform"];
-          ldflags = ["-s" "-w" "-X main.version=0.0.0"];
+          ldflags = ["-s" "-w" "-X main.version=0.1.0"];
           doCheck = false;
           meta.license = pkgs.lib.licenses.mpl20;
         };
@@ -37,7 +38,7 @@
           pname = "rosform-schema";
           version = "0.0.0";
           src = ./.;
-          vendorHash = null;
+          vendorHash = "sha256-PpaARkFJFzGri16yKav5Z2Yf0grltsRqM9G08J+IUm4=";
           subPackages = ["cmd/rosform-schema"];
           ldflags = ["-s" "-w"];
           doCheck = false;
@@ -50,7 +51,7 @@
           pname = "rosform-go-test";
           version = "0.0.0";
           src = ./.;
-          vendorHash = null;
+          vendorHash = "sha256-PpaARkFJFzGri16yKav5Z2Yf0grltsRqM9G08J+IUm4=";
           doCheck = true;
         };
 
@@ -82,6 +83,17 @@
         import ./nix/tests/chr.nix {
           inherit pkgs;
           chrImage = config.packages.chr-image;
+        });
+
+      flake.checks.x86_64-linux.provider = withSystem "x86_64-linux" ({
+        config,
+        pkgs,
+        ...
+      }:
+        import ./nix/tests/provider.nix {
+          inherit pkgs;
+          chrImage = config.packages.chr-image;
+          provider = config.packages.rosform-provider;
         });
 
       flake.checks.x86_64-linux.schema = withSystem "x86_64-linux" ({
