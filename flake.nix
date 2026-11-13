@@ -19,20 +19,25 @@
         config,
         pkgs,
         ...
-      }: {
+      }: let
+        # The provider's version (CHANGELOG.org). OpenTofu ignores version 0.0.0 in a filesystem mirror.
+        version = "0.1.0";
+      in {
         packages.rosform-provider = pkgs.buildGoModule {
           pname = "terraform-provider-rosform";
-          # OpenTofu ignores version 0.0.0 in a filesystem mirror.
-          version = "0.1.0";
+          inherit version;
           src = ./.;
           vendorHash = "sha256-la8L9uqtWfS6x3HGOctXiN6NwsSJeI5f9b6D06VEDIk=";
           subPackages = ["cmd/terraform-provider-rosform"];
-          ldflags = ["-s" "-w" "-X main.version=0.1.0"];
+          ldflags = ["-s" "-w" "-X main.version=${version}"];
           doCheck = false;
           meta.license = pkgs.lib.licenses.mpl20;
         };
 
         packages.default = config.packages.rosform-provider;
+
+        # Registry release archives for linux and darwin, amd64 and arm64 (docs/releasing.org).
+        packages.release = pkgs.callPackage ./nix/release.nix {provider = config.packages.rosform-provider;};
 
         packages.rosform-schema = pkgs.buildGoModule {
           pname = "rosform-schema";
@@ -58,6 +63,7 @@
 
         checks.build = config.packages.rosform-provider;
         checks.module = (import ./module {inherit pkgs;}).check;
+        checks.release = config.packages.release;
 
         checks.go-test = pkgs.buildGoModule {
           pname = "rosform-go-test";
