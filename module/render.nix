@@ -85,8 +85,14 @@
         by = "find";
         where = findOf m what e.find;
       }
-      else {
+      else if m.key == null || m.key == "name"
+      then {
         by = "name";
+        value = key;
+      }
+      else {
+        by = "key";
+        property = m.key;
         value = key;
       };
     create = false;

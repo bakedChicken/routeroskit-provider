@@ -5894,6 +5894,16 @@
     "disabled"
    ]
   },
+  "/queue/interface": {
+   "type": "rosform_queue_interface",
+   "kind": "fixed",
+   "key": "interface",
+   "attributes": {
+    "interface": "interface",
+    "queue": "queue"
+   },
+   "bools": []
+  },
   "/queue/simple": {
    "type": "rosform_queue_simple",
    "kind": "table",
@@ -7333,6 +7343,16 @@
    "bools": [
     "authorization"
    ]
+  },
+  "/system/resource/irq": {
+   "type": "rosform_system_resource_irq",
+   "kind": "fixed",
+   "key": "irq",
+   "attributes": {
+    "cpu": "cpu",
+    "irq": "irq"
+   },
+   "bools": []
   },
   "/system/resource/irq/rps": {
    "type": "rosform_system_resource_irq_rps",

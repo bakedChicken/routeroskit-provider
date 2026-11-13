@@ -47,6 +47,8 @@ in
           by = identity["by"]
           if by == "name":
               return [i for i in items if i.get("name") == identity["value"]]
+          if by == "key":
+              return [i for i in items if i.get(identity["property"]) == identity["value"]]
           if by == "values":
               return [i for i in items if i.get("dynamic") != "true" and all(norm(i.get(k)) == norm(v) for k, v in properties.items())]
           return [i for i in items if all(norm(i.get(k)) == norm(v) for k, v in identity["where"].items())]

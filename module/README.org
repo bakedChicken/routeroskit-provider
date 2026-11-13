@@ -41,7 +41,7 @@ properties are not options; every other property is an option that defaults to =
 | =singleton=         | submodule of properties                   | =ip.dns.allow-remote-requests = true;=                   |
 | =list=              | attrs of entries, keys chosen by the user | =ip.address.lan = { address = "172.16.20.1/24"; interface = "vlan20"; };= |
 | =list=, =ordered=   | list of entries; the order is kept        | =ip.firewall.filter = [ { chain = "input"; action = "accept"; } ];= |
-| =fixed=             | attrs of entries keyed by the item's name | =ip.service.telnet.disabled = true;=                     |
+| =fixed=             | attrs of entries keyed by the item's key  | =ip.service.telnet.disabled = true;=                     |
 | =none=, =path=      | namespace for child menus                 | =ip.firewall=                                            |
 
 - Child menus sit under their parent: =interface.wifi.channel=, next to the wifi entries
@@ -97,10 +97,14 @@ A later apply or diff finds each entry on the router by its /identity/:
 | singleton                                   | —         | the menu                                          |
 | entry with =find=                           | =find=    | the =find= properties; set only                   |
 | =fixed= entry without =find=                | =name=    | the item named like the key (=set telnet=); set only |
+| the same, menu keyed by another property    | =key=     | that property (=queue.interface.ether1=: =interface=ether1=); set only |
 | =list= entry, menu has a =name= property    | =name=    | =name=, which defaults to the key                 |
 | =list= entry, menu has no =name= property   | =values=  | its values (the provider keeps its =.id=)        |
 | ordered =list= entry                        | =position=| its place among the non-dynamic items             |
 
+- A fixed menu's key is =name= where its items have one, else the read-only property named
+  after the menu (=/queue/interface=: =interface=), as the provider decides (README.org,
+  /Provider/).
 - The key of an entry without a name (=ip.address.lan=) is a label in the configuration only; it is
   not written to the router. The provider finds such an item by the values it was created or
   imported with (README.org, /Finding items/).
@@ -162,7 +166,7 @@ Deterministic RouterOS commands, one per line, after a =# rosform: RouterOS <ver
 | =properties=             | singleton values, or the values of one entry                                               |
 | =entries=                | in script order                                                                            |
 | =key=                    | the Nix attribute name (not on ordered entries)                                            |
-| =identity.by=            | =name= (=value=), =values= (the entry's properties), =find= (=where=), =position= (=value=, from 0) |
+| =identity.by=            | =name= (=value=), =key= (=property=, =value=), =values= (the entry's properties), =find= (=where=), =position= (=value=, from 0) |
 | =create=                 | =true=: the entry is added when missing (and may be removed when gone from the document); =false=: the item exists already and is only set |
 
 Property values are strings exactly as the script passes them to RouterOS, before quoting: =yes=/=no=
@@ -189,7 +193,7 @@ rosform.provider = {
 |-----------------------------------------+--------------------------------------------+-----------------------------------------|
 | singleton                               | =rosform_system_identity.this=             | the properties                          |
 | named =list= entry                      | =rosform_interface_vlan.<key>=             | the properties (=name= among them)      |
-| =fixed= entry                           | =rosform_ip_service.<key>=                 | the properties and =name = <key>=       |
+| =fixed= entry                           | =rosform_ip_service.<key>=                 | the properties and the key (=name = <key>=) |
 | =list= entry without a name             | =rosform_ip_address.<key>=                 | the properties                          |
 | entry with =find=                       | as its menu                                | plus =find=, bools as ="true"=/="false"= |
 | ordered list                            | =rosform_ip_firewall_filter.this=          | =rules=, the entries in order           |

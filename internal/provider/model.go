@@ -3,6 +3,7 @@ package provider
 import (
 	"encoding/json"
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"sort"
@@ -132,7 +133,8 @@ func buildSpec(m *rosschema.Menu) (menuSpec, bool) {
 	}
 	used := map[string]bool{}
 	anySettable := false
-	for _, p := range m.Properties {
+	for i := range m.Properties {
+		p := &m.Properties[i]
 		in := func(c string) bool { return slices.Contains(p.In, c) }
 		var settable bool
 		switch spec.Kind {
@@ -185,17 +187,52 @@ func namedList(m *rosschema.Menu) bool {
 	return ok && slices.Contains(p.In, "add")
 }
 
-// chooseKey picks the property that identifies an item: name, which a list item is created with
-// (add takes it) and a fixed item is read by (get has it). Other menus have no key.
+// chooseKey picks the property that identifies an item. A list item is created with its name
+// (add takes name). A fixed item is read by its name (get has name) or, in a fixed menu without
+// name, by the read-only property named after the menu: /queue/interface items are interfaces
+// (interface), /system/resource/irq items are IRQs (irq). Other menus have no key.
 func chooseKey(k kind, m *rosschema.Menu) string {
-	p, ok := m.Property("name")
-	switch {
-	case !ok:
+	if p, ok := m.Property("name"); ok {
+		switch {
+		case k == kindList && slices.Contains(p.In, "add"), k == kindFixed && slices.Contains(p.In, "get"):
+			return "name"
+		}
 		return ""
-	case k == kindList && slices.Contains(p.In, "add"), k == kindFixed && slices.Contains(p.In, "get"):
-		return "name"
+	}
+	if k != kindFixed {
+		return ""
+	}
+	base := path.Base(m.Path)
+	if p, ok := m.Property(base); ok && slices.Contains(p.In, "get") && !slices.Contains(p.In, "set") && !slices.Contains(p.In, "add") {
+		return base
 	}
 	return ""
+}
+
+// NoResourceReason says why a menu of the schema gets no resource; empty when it gets one.
+func NoResourceReason(m *rosschema.Menu) string {
+	if _, ok := buildSpec(m); ok {
+		return ""
+	}
+	switch {
+	case m.Kind == "none":
+		return "no add or set"
+	case m.Kind == "fixed" && chooseKey(kindFixed, m) == "" && hasSettable(m, "set"):
+		if p, ok := m.Property(path.Base(m.Path)); ok && slices.Contains(p.In, "set") {
+			return "a fixed menu whose items are identified by the settable " + p.Name
+		}
+		return "a fixed menu without a key: neither name nor a read-only " + path.Base(m.Path) + " identifies its items (run-time state)"
+	}
+	return "no settable property"
+}
+
+func hasSettable(m *rosschema.Menu, cmd string) bool {
+	for _, p := range m.Properties {
+		if slices.Contains(p.In, cmd) {
+			return true
+		}
+	}
+	return false
 }
 
 // loadSchema parses an embedded schema file.

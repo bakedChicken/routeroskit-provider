@@ -65,7 +65,7 @@ in {
             else v)
           e.identity.where;
         }
-        // lib.optionalAttrs (e.identity.by == "name" && r.kind == "fixed") {${attr r.key} = e.identity.value;};
+        // lib.optionalAttrs (builtins.elem e.identity.by ["name" "key"] && r.kind == "fixed") {${attr r.key} = e.identity.value;};
       entries = m.entries;
       named = map (e: lib.nameValuePair (resourceName e.key) (entryBody e)) entries;
       names = map (x: x.name) named;

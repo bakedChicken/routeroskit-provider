@@ -194,7 +194,7 @@ func Run(ctx context.Context, c *client.Client, export string) (*Result, error) 
 	for _, p := range order {
 		mi := w.byPath[p]
 		if mi.resource == nil {
-			res.Menus = append(res.Menus, MenuReport{Path: p, Skipped: "the provider has no resource for this menu (" + noResourceReason(mi.schema) + ")"})
+			res.Menus = append(res.Menus, MenuReport{Path: p, Skipped: "the provider has no resource for this menu (" + provider.NoResourceReason(mi.schema) + ")"})
 			continue
 		}
 		out, probs, err := importMenu(ctx, c, mi, byMenu[p])
@@ -212,16 +212,6 @@ func Run(ctx context.Context, c *client.Client, export string) (*Result, error) 
 		res.Imports = append(res.Imports, importsOf(o)...)
 	}
 	return res, nil
-}
-
-func noResourceReason(m *rosschema.Menu) string {
-	switch m.Kind {
-	case "fixed":
-		return "a fixed menu without name"
-	case "none":
-		return "no add or set"
-	}
-	return "no settable property"
 }
 
 // isBuiltIn is the provider's notion of an item RouterOS has by itself.
@@ -276,10 +266,10 @@ func props(mi *menuInfo, verb string, args []arg, it client.Item, skip ...string
 }
 
 // findOf is the find of a set line as RouterOS prints values (yes is true); a bare name selects
-// by name.
-func findOf(c command) []arg {
+// by the menu's key (name, or the key of a fixed menu such as /queue/interface's interface).
+func findOf(c command, key string) []arg {
 	if c.Find == nil {
-		return []arg{{Name: "name", Value: c.Name}}
+		return []arg{{Name: key, Value: c.Name}}
 	}
 	out := make([]arg, len(c.Find))
 	for i, a := range c.Find {
@@ -307,6 +297,10 @@ func importMenu(ctx context.Context, c *client.Client, mi *menuInfo, cmds []comm
 	out := menuOut{info: mi}
 	var probs []string
 	r := mi.resource
+	keyName := r.Key
+	if keyName == "" {
+		keyName = "name"
+	}
 	if r.Kind == "singleton" {
 		it, err := c.Get(ctx, mi.schema.Path)
 		if err != nil {
@@ -375,7 +369,7 @@ func importMenu(ctx context.Context, c *client.Client, mi *menuInfo, cmds []comm
 		case cmd.Verb == "add":
 			it = next(cmd)
 		default:
-			where := findOf(cmd)
+			where := findOf(cmd, keyName)
 			for _, x := range static {
 				if !used[x.ID()] && matches(x, where) {
 					it = x
@@ -412,8 +406,8 @@ func importMenu(ctx context.Context, c *client.Client, mi *menuInfo, cmds []comm
 			e.key = key(label(it, cmd.Args))
 		case r.Kind == "fixed" && cmd.Find == nil, r.Kind == "fixed" && len(cmd.Find) == 1 && cmd.Find[0].Name == "default-name" && it["name"] == cmd.Find[0].Value:
 			// set ether1, or set [ find default-name=ether1 ] on an item still called so.
-			e.props, pr = props(mi, "set", cmd.Args, it, "name")
-			e.key = it["name"]
+			e.props, pr = props(mi, "set", cmd.Args, it, keyName)
+			e.key = it[keyName]
 			if mi.children[e.key] {
 				probs = append(probs, fmt.Sprintf("%s: item %s has the name of a child menu; left out", mi.schema.Path, e.key))
 				continue
@@ -421,7 +415,7 @@ func importMenu(ctx context.Context, c *client.Client, mi *menuInfo, cmds []comm
 		default:
 			// A built-in item, selected by find (a bare name selects by name).
 			e.props, pr = props(mi, "set", cmd.Args, it)
-			e.find = toMap(findOf(cmd))
+			e.find = toMap(findOf(cmd, keyName))
 			want := it["name"]
 			switch {
 			case want != "":
@@ -436,7 +430,7 @@ func importMenu(ctx context.Context, c *client.Client, mi *menuInfo, cmds []comm
 		if cmd.Verb == "set" && len(e.props) == 0 {
 			continue // nothing set: the module has no entry for it
 		}
-		e.id = it["name"]
+		e.id = it[keyName]
 		if r.Kind == "unkeyed" && e.find == nil {
 			if e.where = whereOf(mi, e.props, it, plain); e.where == nil {
 				probs = append(probs, fmt.Sprintf("%s: export line %d: no values select the item alone; left out", mi.schema.Path, cmd.Line))

@@ -79,6 +79,8 @@ in
               "rosform_system_identity": {"this": {"name": "rosform-m3"}},
               "rosform_ip_address": {**addresses, **extra_addresses},
               "rosform_ip_firewall_filter": {"this": {"rules": [rules[n] for n in order]}},
+              # A fixed menu keyed by interface, not name.
+              "rosform_queue_interface": {"ether1": {"interface": "ether1", "queue": "ethernet-default"}},
           }
 
 
@@ -95,6 +97,8 @@ in
           t.assertEqual([r.get("comment") for r in filt], ["est", "invalid", "ssh"])
           t.assertEqual(filt[2]["dst-port"], "22")
           t.assertEqual(filt[1]["action"], "drop")
+          queues = {q["interface"]: q["queue"] for q in chr_rest("GET", "queue/interface")}
+          t.assertEqual(queues["ether1"], "ethernet-default")
 
       with subtest("re-plan is empty"):
           assert_empty_plan()
@@ -120,6 +124,8 @@ in
           tofu("destroy", "-auto-approve")
           t.assertEqual(m3_addresses(), {})
           t.assertEqual(static_filter(), [])
+          # Fixed items stay as they are, like singletons.
+          t.assertEqual({q["interface"]: q["queue"] for q in chr_rest("GET", "queue/interface")}["ether1"], "ethernet-default")
           # A singleton cannot be removed: destroy leaves the identity as it is.
           t.assertEqual(chr_rest("GET", "system/identity")["name"], "rosform-m3")
     '';

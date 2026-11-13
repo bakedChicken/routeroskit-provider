@@ -104,16 +104,27 @@ provider "rosform" {
 | =singleton=                   | sets the menu's properties (=rosform_system_identity=)      | no-op: values stay          | =.=                       |
 | =list=, =add= takes =name=    | one item, found by its name (=rosform_interface_vlan=)      | removes the item            | the name                  |
 | =list= without a name         | one item, found by its values (=rosform_ip_address=)        | removes the item            | JSON of values            |
-| =fixed=                       | one existing item, found by its name; create adopts it      | no-op: the item stays       | the name                  |
+| =fixed=                       | one existing item, found by its key; create adopts it       | no-op: the item stays       | the key                   |
 | =list= with =ordered=         | the whole table as an ordered =rules= list                  | removes every static item   | the menu path             |
 
-Menus of kind =none=, and fixed menus without =name=, get no resource.
+The key of a fixed menu is =name= where items have one, else the read-only property named after
+the menu: =/queue/interface= items are found by =interface= (=rosform_queue_interface=),
+=/system/resource/irq= items by =irq=. Menus of kind =none= get no resource, and neither do these
+fixed menus, which have no key (=go test ./internal/provider -run TestFixedKeys= lists them):
+
+| Fixed menu                                                       | Why no resource                                              |
+|------------------------------------------------------------------+--------------------------------------------------------------|
+| =/ip/pool/used=, =/ip/proxy/connections=, =/ip/socks/connections= | run-time state: leases and connections come and go           |
+| =/routing/isis/lsp=, =/routing/isis/neighbor=, =/routing/ospf/neighbor=, =/routing/route= | run-time state learnt from the network |
+| =/system/script/job=, =/tool/mac-server/sessions=                | run-time state: jobs and sessions                            |
+| =/routing/isis/interface=                                        | its =interface= is settable, so it cannot identify the item  |
 
 ** Finding items
 An item resource never stores RouterOS's =.id= as its identity: ids change across reboots.
 
-- /By name/: items of named lists and fixed menus. The name must be unique among the menu's
-  non-dynamic items; changing it replaces the resource.
+- /By name/: items of named lists and fixed menus (by the fixed menu's key where that is not
+  the name). The name must be unique among the menu's non-dynamic items; changing it replaces
+  the resource.
 - /By find/: every list and fixed resource takes an optional =find= map that selects an item that
   exists already, a default or built-in one: ={"default-name" = "wifi1"}=, ={default = "true"}=,
   ={name = "default"}=. Values compare as RouterOS prints them, with =yes=/=true= and =no=/=false=
@@ -191,7 +202,7 @@ of a menu the provider has a resource for:
 |----------------------------------------+---------------------------------------------------+-------------------------------|
 | singleton                              | its properties                                    | =.=                           |
 | named item                             | =<menu>.<name>=                                   | the name                      |
-| fixed item                             | =<menu>.<name>= (=find.default-name= if renamed)  | the name, or JSON with find   |
+| fixed item                             | =<menu>.<key>= (=find.default-name= if renamed)   | the key, or JSON with find    |
 | built-in item (=set [ find ... ]=)     | =<menu>.<name or default>= with =find=           | ={"find": {...}}=            |
 | item without a name                    | =<menu>.<comment or values>=                      | JSON of values that select it |
 | rule of an ordered menu                | an element of the =<menu>= list, in router order  | the menu path                 |

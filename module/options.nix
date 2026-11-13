@@ -117,6 +117,24 @@
   in
     {${name} = self;} // lib.mapAttrs' (n: v: lib.nameValuePair "${name}/${n}" v) outer;
 
+  # The property that identifies an item of a fixed menu (the provider's rule): name when it is
+  # readable, else the read-only property named after the menu (/queue/interface: interface).
+  fixedKey = m: let
+    props = lib.listToAttrs (map (p: lib.nameValuePair p.name p) (m.properties or []));
+    named = props.name or null;
+    own = props.${base m.path} or null;
+  in
+    if m.kind != "fixed"
+    then null
+    else if named != null
+    then
+      if builtins.elem "get" named."in"
+      then "name"
+      else null
+    else if own != null && builtins.elem "get" own."in" && !(builtins.elem "set" own."in") && !(builtins.elem "add" own."in")
+    then base m.path
+    else null;
+
   topLevel = builtins.filter (m: configurable.${m.path}) (kids "/");
 in {
   options = lib.foldl' (acc: m: acc // menuOptions m) {} topLevel;
@@ -129,6 +147,7 @@ in {
       childNames = builtins.attrNames (innerOptions m);
       writable = lib.listToAttrs (map (p: lib.nameValuePair p.name p) (writable m));
       named = builtins.any (p: p.name == "name" && builtins.elem "add" p."in") (writable m);
+      key = fixedKey m;
     })
   (builtins.filter isEntity schema.menus);
 }

@@ -56,7 +56,11 @@ func exportRouter(t *testing.T, cmds []command) *client.Client {
 		it := client.Item{".id": fmt.Sprintf("*%X", n), "dynamic": "false"}
 		switch {
 		case c.Verb == "set" && c.Find == nil:
-			it["name"] = c.Name
+			key := w.byPath[c.Path].resource.Key
+			if key == "" {
+				key = "name"
+			}
+			it[key] = c.Name
 		case c.Verb == "set":
 			for _, a := range c.Find {
 				it[a.Name] = value(c.Path, a.Name, a.Value)
@@ -159,5 +163,26 @@ func TestImportRDacha(t *testing.T) {
 		if string(got) != want {
 			t.Errorf("%s differs from the import; rerun with -update and review", file)
 		}
+	}
+}
+
+// TestImportFixedByKey: a fixed menu keyed by something other than name (/queue/interface by
+// interface) imports as an entry keyed by that value, imported with it.
+func TestImportFixedByKey(t *testing.T) {
+	export := "/queue interface\nset ether1 queue=ethernet-default\n"
+	w, _ := newWorld()
+	cmds, _ := parseExport(export, func(p string) bool { _, ok := w.byPath[p]; return ok })
+	res, err := Run(context.Background(), exportRouter(t, cmds), export)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Problems) > 0 {
+		t.Errorf("problems: %v", res.Problems)
+	}
+	if !strings.Contains(res.Nix, "  queue.interface.ether1 = {\n    queue = \"ethernet-default\";\n  };\n") {
+		t.Errorf("module:\n%s", res.Nix)
+	}
+	if len(res.Imports) != 1 || res.Imports[0] != (Import{To: "rosform_queue_interface.ether1", ID: "ether1"}) {
+		t.Errorf("imports: %v", res.Imports)
 	}
 }

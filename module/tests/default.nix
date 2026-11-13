@@ -357,6 +357,37 @@ in {
       }
     ];
   };
+  testIdentityFixedByKey = {
+    expr = let
+      r = eval [{queue.interface.ether1.queue = "ethernet-default";}];
+    in {
+      inherit (r) rsc;
+      entries = (builtins.head r.desired.menus).entries;
+      resource = r.tofu.resource;
+    };
+    expected = {
+      rsc = ''
+        # rosform: RouterOS 7.25
+        /queue interface set ether1 queue=ethernet-default
+      '';
+      entries = [
+        {
+          key = "ether1";
+          identity = {
+            by = "key";
+            property = "interface";
+            value = "ether1";
+          };
+          create = false;
+          properties.queue = "ethernet-default";
+        }
+      ];
+      resource.rosform_queue_interface.ether1 = {
+        interface = "ether1";
+        queue = "ethernet-default";
+      };
+    };
+  };
   testFindInOrderedMenu = failsWith "find' does not exist" {
     ip.firewall.filter = [{find.comment = "x";}];
   };

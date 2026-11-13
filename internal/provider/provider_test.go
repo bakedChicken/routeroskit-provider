@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/bakedChicken/rosform/internal/client"
+	rosschema "github.com/bakedChicken/rosform/schema"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -518,5 +519,75 @@ func TestRefreshKeepsSpelling(t *testing.T) {
 	rw := recordRaw([]prop{w}, values{"password": str("s")}, client.Item{})
 	if v := refresh(w, str("s"), rw, client.Item{}); v.(types.String).ValueString() != "s" {
 		t.Errorf("write-only value lost: %v", v)
+	}
+}
+
+// TestFixedKeys: a fixed menu without name is keyed by the read-only property named after the
+// menu; the other fixed menus without name get no resource, with a reason.
+func TestFixedKeys(t *testing.T) {
+	for typ, key := range map[string]string{"queue_interface": "interface", "system_resource_irq": "irq", "ip_service": "name", "interface_ethernet": "name"} {
+		s := specByType(t, typ)
+		if s.Kind != kindFixed || s.Key == nil || s.Key.Name != key || (key != "name" && s.Key.Settable) {
+			t.Errorf("%s: kind %v key %+v, want fixed keyed by %s", typ, s.Kind, s.Key, key)
+		}
+	}
+	sch, err := loadSchema(rosschema.RouterOS725)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var none []string
+	for i := range sch.Menus {
+		m := &sch.Menus[i]
+		if m.Kind != "fixed" {
+			continue
+		}
+		if reason := NoResourceReason(m); reason != "" {
+			none = append(none, m.Path+": "+reason)
+		}
+	}
+	want := []string{
+		"/ip/pool/used", "/ip/proxy/connections", "/ip/socks/connections", "/routing/isis/interface",
+		"/routing/isis/lsp", "/routing/isis/neighbor", "/routing/ospf/neighbor", "/routing/route",
+		"/system/script/job", "/tool/mac-server/sessions",
+	}
+	if len(none) != len(want) {
+		t.Fatalf("fixed menus without a resource:\n%s", strings.Join(none, "\n"))
+	}
+	for i, w := range want {
+		if !strings.HasPrefix(none[i], w+": ") {
+			t.Errorf("fixed menu without a resource %q, want %s", none[i], w)
+		}
+	}
+	if !strings.Contains(none[3], "settable interface") {
+		t.Errorf("reason for /routing/isis/interface: %s", none[3])
+	}
+}
+
+// TestItemFixedByKey: /queue/interface items are found by their interface; create adopts the
+// item and sets its queue, import takes the interface.
+func TestItemFixedByKey(t *testing.T) {
+	ctx := context.Background()
+	f, c := newFakeRouter(t)
+	f.lists["/queue/interface"] = []client.Item{
+		{".id": "*1", "interface": "lo", "queue": "no-queue", "active-queue": "no-queue"},
+		{".id": "*2", "interface": "ether1", "queue": "only-hardware-queue", "active-queue": "only-hardware-queue"},
+	}
+	r := &itemResource{spec: specByType(t, "queue_interface"), client: c}
+	cfg := config(r, "interface", "ether1", "queue", "ethernet-default")
+	it, _, err := r.apply(ctx, cfg, itemPrivate{}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it.ID() != "*2" || f.lists["/queue/interface"][1]["queue"] != "ethernet-default" || len(f.lists["/queue/interface"]) != 2 {
+		t.Fatalf("adopted %v; router %v", it, f.lists["/queue/interface"])
+	}
+	if f.lists["/queue/interface"][1]["interface"] != "ether1" {
+		t.Error("the read-only key was sent to set")
+	}
+	if id := r.state(cfg, it).Attributes()["id"].(types.String).ValueString(); id != "ether1" {
+		t.Errorf("id = %q", id)
+	}
+	if _, _, err := r.apply(ctx, config(r, "interface", "ether9", "queue", "x"), itemPrivate{}, true); err == nil {
+		t.Error("adopting a missing interface succeeded")
 	}
 }
