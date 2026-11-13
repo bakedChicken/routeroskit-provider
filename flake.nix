@@ -1,0 +1,63 @@
+{
+  description = "rosform: declarative MikroTik RouterOS from the router's own schema";
+
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    flake-parts.url = "github:hercules-ci/flake-parts";
+    flake-parts.inputs.nixpkgs-lib.follows = "nixpkgs";
+    treefmt-nix.url = "github:numtide/treefmt-nix";
+    treefmt-nix.inputs.nixpkgs.follows = "nixpkgs";
+  };
+
+  outputs = inputs @ {flake-parts, ...}:
+    flake-parts.lib.mkFlake {inherit inputs;} {
+      systems = ["aarch64-darwin" "x86_64-linux" "aarch64-linux"];
+
+      imports = [inputs.treefmt-nix.flakeModule];
+
+      perSystem = {
+        config,
+        pkgs,
+        ...
+      }: {
+        packages.rosform-provider = pkgs.buildGoModule {
+          pname = "terraform-provider-rosform";
+          version = "0.0.0";
+          src = ./.;
+          vendorHash = null;
+          subPackages = ["cmd/terraform-provider-rosform"];
+          ldflags = ["-s" "-w" "-X main.version=0.0.0"];
+          doCheck = false;
+          meta.license = pkgs.lib.licenses.mpl20;
+        };
+
+        packages.default = config.packages.rosform-provider;
+
+        checks.build = config.packages.rosform-provider;
+
+        checks.go-test = pkgs.buildGoModule {
+          pname = "rosform-go-test";
+          version = "0.0.0";
+          src = ./.;
+          vendorHash = null;
+          doCheck = true;
+        };
+
+        treefmt = {
+          projectRootFile = "flake.nix";
+          programs.gofumpt.enable = true;
+          programs.alejandra.enable = true;
+        };
+
+        devShells.default = pkgs.mkShell {
+          packages = [
+            pkgs.go
+            pkgs.gopls
+            pkgs.opentofu
+            pkgs.golangci-lint
+            config.treefmt.build.wrapper
+          ];
+        };
+      };
+    };
+}
