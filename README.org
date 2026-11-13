@@ -5,6 +5,11 @@ module, both generated from the command tree RouterOS publishes through =/consol
 
 Licensed under MPL-2.0 (see =LICENSE=). The plan and milestones are in =PLAN.org=.
 
+User documentation is in =docs/= (start at =docs/README.org=): getting started with OpenTofu, with
+Nix, adopting an existing router, and the generated resource reference. Examples are in
+=examples/=, changes per release in =CHANGELOG.org=. This file and the other READMEs describe how
+rosform is built.
+
 * Build and test
 All tools come from the flake's dev shell (=go=, =gopls=, =tofu=, =golangci-lint=, =treefmt=).
 
@@ -16,10 +21,14 @@ All tools come from the flake's dev shell (=go=, =gopls=, =tofu=, =golangci-lint
 | Run Go tests in the shell  | =go test ./...=                            |
 | Lint in the shell          | =golangci-lint run ./...=                  |
 | Format Go and Nix          | =nix fmt=                                  |
+| Write the resource reference | =go run ./cmd/rosform-docs=              |
+| Build the release archives | =nix build .#release= (=docs/releasing.org=) |
 
-=nix flake check= runs four checks: =build= (the provider package), =go-test= (=go test= over the
-module), =module= (the Nix module's tests, =module/README.org=) and =treefmt= (gofumpt and
-alejandra report no changes). It takes about 30 seconds on an M-series Mac.
+=nix flake check= runs six checks: =build= (the provider package), =go-test= (=go test= over the
+module; it also fails when =docs/resources= or the resource map is not what the schema generates),
+=module= (the Nix module's tests, =module/README.org=), =examples= (both examples in =examples/=
+render and pass =tofu validate= with the provider from a filesystem mirror, offline), =release=
+(the registry archives) and =treefmt= (gofumpt and alejandra report no changes).
 
 * CHR test harness
 Every RouterOS change is tested against MikroTik Cloud Hosted Router (CHR) 7.25 in a NixOS VM test. The
@@ -319,6 +328,8 @@ from the fake router, and the module's tests render them through the bridge.
 | =cmd/terraform-provider-rosform= | provider binary                                                     |
 | =cmd/rosform-schema=             | schema extractor: records =/console/inspect= and builds the schema  |
 | =cmd/rosform-import=             | whole-router import: module and import blocks from a live router    |
+| =cmd/rosform-docs=               | writes the resource reference =docs/resources= from the schema      |
+| =internal/docs=                  | the reference generator; its test compares with the committed files |
 | =internal/importer=              | the importer: export parser, REST matching, Nix writer              |
 | =internal/schema=                | =/console/inspect= extractor and the normalised, versioned schema   |
 | =schema=                         | committed schemas per RouterOS version (format in its README.org)   |
@@ -326,4 +337,8 @@ from the fake router, and the module's tests render them through the bridge.
 | =internal/provider=              | provider resources, generated from the schema                       |
 | =nix=                            | CHR image and the NixOS VM test harness                             |
 | =module=                         | Nix module from the schema, renders .rsc and JSON (its README.org)  |
-| =flake.nix=                      | package, dev shell, checks and formatter                            |
+| =nix/release.nix=                | the registry release archives (=packages.<system>.release=)         |
+| =docs=                           | user documentation; =docs/resources= is generated                   |
+| =examples=                       | an OpenTofu configuration and a Nix flake; =examples/check.nix= validates both |
+| =.github/workflows=              | CI (=nix flake check=) and the release on a tag                     |
+| =flake.nix=                      | packages, dev shell, checks and formatter                           |
