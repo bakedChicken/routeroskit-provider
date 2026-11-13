@@ -441,6 +441,89 @@ in {
       ];
     };
   };
+  # rosform.unset: the property has no value; "!name" in the script, unset in the document and
+  # in the provider's resources.
+  testUnset = {
+    expr = let
+      r = eval [
+        ({rosform, ...}: {
+          ip.dhcp-client.c9 = {
+            interface = "ether1";
+            dhcp-options = rosform.unset;
+          };
+          interface.wireguard.peers = [
+            {
+              interface = "wg1";
+              public-key = "k1";
+              client-listen-port = rosform.unset;
+            }
+          ];
+          ip.dns.servers = rosform.unset;
+        })
+      ];
+      entriesOf = path: (builtins.head (builtins.filter (m: m.path == path) r.desired.menus)).entries;
+    in {
+      inherit (r) rsc;
+      client = builtins.head (entriesOf "/ip/dhcp-client");
+      peer = builtins.head (entriesOf "/interface/wireguard/peers");
+      dns = builtins.head (builtins.filter (m: m.path == "/ip/dns") r.desired.menus);
+      inherit (r.tofu) resource;
+    };
+    expected = {
+      rsc = ''
+        # rosform: RouterOS 7.25
+        /interface wireguard peers add !client-listen-port interface=wg1 public-key=k1
+        /ip dns set !servers
+        /ip dhcp-client add !dhcp-options interface=ether1 name=c9
+      '';
+      client = {
+        key = "c9";
+        identity = {
+          by = "name";
+          value = "c9";
+        };
+        create = true;
+        properties = {
+          name = "c9";
+          interface = "ether1";
+        };
+        unset = ["dhcp-options"];
+      };
+      peer = {
+        identity = {
+          by = "position";
+          value = 0;
+        };
+        create = true;
+        properties = {
+          interface = "wg1";
+          public-key = "k1";
+        };
+        unset = ["client-listen-port"];
+      };
+      dns = {
+        path = "/ip/dns";
+        kind = "singleton";
+        properties = {};
+        unset = ["servers"];
+      };
+      resource = {
+        rosform_ip_dhcp_client.c9 = {
+          name = "c9";
+          interface = "ether1";
+          unset = ["dhcp-options"];
+        };
+        rosform_interface_wireguard_peers.this.rules = [
+          {
+            interface = "wg1";
+            public_key = "k1";
+            unset = ["client-listen-port"];
+          }
+        ];
+        rosform_ip_dns.this.unset = ["servers"];
+      };
+    };
+  };
   testReferenceCycle = failsWith "refer to each other in a cycle" {
     interface.list.a.include = "b";
     interface.list.b.include = "a";

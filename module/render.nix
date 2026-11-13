@@ -23,15 +23,50 @@
 
   fail = m: msg: throw "rosform: ${m.path}: ${msg}";
 
-  # Non-null properties of one entry, rendered, checked against the command that writes them.
+  # Non-null properties of one entry, rendered, checked against the command that writes them;
+  # properties set to unset are not among them (unsetOf).
+  checkVerb = m: verb: what: n: let
+    p = m.writable.${n};
+  in
+    if !(elem verb p."in")
+    then fail m "${what}: property ${n} cannot be given to ${verb} (it is only in ${concatStringsSep ", " p."in"})"
+    else n;
   propsOf = m: verb: what: e:
-    lib.mapAttrs (n: v: let
-      p = m.writable.${n};
-    in
-      if !(elem verb p."in")
-      then fail m "${what}: property ${n} cannot be given to ${verb} (it is only in ${concatStringsSep ", " p."in"})"
-      else types.render v)
-    (lib.filterAttrs (n: v: m.writable ? ${n} && v != null) e);
+    lib.mapAttrs (n: v: builtins.seq (checkVerb m verb what n) (types.render v))
+    (lib.filterAttrs (n: v: m.writable ? ${n} && v != null && !(types.isUnset v)) e);
+
+  # Names of the properties of one entry set to unset, sorted, as the entry's unset field.
+  unsetOf = m: verb: what: e:
+    map (checkVerb m verb what) (attrNames (lib.filterAttrs (n: v: m.writable ? ${n} && types.isUnset v) e));
+  withUnset = names: lib.optionalAttrs (names != []) {unset = names;};
+
+  # An entry of an ordered menu: a rule added at its position, or a built-in item found by find.
+  orderedEntry = m: i: e: let
+    what = "entry ${toString (i + 1)}";
+    verb =
+      if e.find != null
+      then "set"
+      else "add";
+  in
+    (
+      if e.find != null
+      then {
+        identity = {
+          by = "find";
+          where = findOf m what e.find;
+        };
+        create = false;
+      }
+      else {
+        identity = {
+          by = "position";
+          value = i;
+        };
+        create = true;
+      }
+    )
+    // {properties = propsOf m verb what e;}
+    // withUnset (unsetOf m verb what e);
 
   findOf = m: what: f:
     lib.mapAttrs (n: v:
@@ -77,48 +112,54 @@
 
   setEntry = m: key: e: let
     what = "entry ${key}";
-  in {
-    inherit key;
-    identity =
-      if e.find != null
-      then {
-        by = "find";
-        where = findOf m what e.find;
-      }
-      else if m.key == null || m.key == "name"
-      then {
-        by = "name";
-        value = key;
-      }
-      else {
-        by = "key";
-        property = m.key;
-        value = key;
-      };
-    create = false;
-    properties = propsOf m "set" what e;
-  };
+  in
+    {
+      inherit key;
+      identity =
+        if e.find != null
+        then {
+          by = "find";
+          where = findOf m what e.find;
+        }
+        else if m.key == null || m.key == "name"
+        then {
+          by = "name";
+          value = key;
+        }
+        else {
+          by = "key";
+          property = m.key;
+          value = key;
+        };
+      create = false;
+      properties = propsOf m "set" what e;
+    }
+    // withUnset (unsetOf m "set" what e);
 
   addEntry = m: key: e: let
     what = "entry ${key}";
     props = propsOf m "add" what e;
   in
     if m.named
-    then {
-      inherit key;
-      identity = {
-        by = "name";
-        value = props.name or key;
-      };
-      create = true;
-      properties = {name = key;} // props;
-    }
-    else {
-      inherit key;
-      identity.by = "values";
-      create = true;
-      properties = props;
-    };
+    then
+      {
+        inherit key;
+        identity = {
+          by = "name";
+          value = props.name or key;
+        };
+        create = true;
+        properties = {name = key;} // props;
+      }
+      // withUnset (unsetOf m "add" what e)
+    else
+      {
+        inherit key;
+        identity.by = "values";
+        create = true;
+        properties = props;
+      }
+      // withUnset (unsetOf m "add" what e);
 
   renderMenu = m: let
     value = lib.attrByPath m.location null config;
@@ -128,10 +169,11 @@
     if m.kind == "singleton"
     then let
       props = propsOf m "set" "" value;
+      unset = unsetOf m "set" "" value;
     in
-      if props == {}
+      if props == {} && unset == []
       then null
-      else base // {properties = props;}
+      else base // {properties = props;} // withUnset unset
     else if m.ordered or false
     then
       if value == []
@@ -140,25 +182,7 @@
         base
         // {
           ordered = true;
-          entries = lib.imap0 (i: e:
-            if e.find != null
-            then {
-              identity = {
-                by = "find";
-                where = findOf m "entry ${toString (i + 1)}" e.find;
-              };
-              create = false;
-              properties = propsOf m "set" "entry ${toString (i + 1)}" e;
-            }
-            else {
-              identity = {
-                by = "position";
-                value = i;
-              };
-              create = true;
-              properties = propsOf m "add" "entry ${toString (i + 1)}" e;
-            })
-          value;
+          entries = lib.imap0 (orderedEntry m) value;
         }
     else let
       es = entriesOf value;
@@ -166,7 +190,7 @@
       sets = map (k: setEntry m k es.${k}) (filter (k: m.kind == "fixed" || es.${k}.find != null) keys);
       adds = map (k: addEntry m k es.${k}) (filter (k: m.kind != "fixed" && es.${k}.find == null) keys);
       all =
-        filter (e: !(e.create == false && e.properties == {})) sets
+        filter (e: !(e.create == false && e.properties == {} && !(e ? unset))) sets
         ++ orderAdds m (checkUnique m adds);
     in
       if all == []
@@ -191,19 +215,26 @@
     if builtins.match "[A-Za-z0-9_.,:/!@+*%-]+" s != null
     then s
     else ''"${lib.replaceStrings ["\\" "\"" "$" "?" "\n" "\r" "\t"] ["\\\\" "\\\"" "\\$" "\\?" "\\n" "\\r" "\\t"] s}"'';
-  args = props: concatStringsSep " " (lib.mapAttrsToList (n: v: "${n}=${quote v}") props);
+  # Arguments sorted by name; an unset property is "!name".
+  args = props: unset:
+    concatStringsSep " " (map (n:
+      if props ? ${n}
+      then "${n}=${quote props.${n}}"
+      else "!${n}") (lib.sort (a: b: a < b) (attrNames props ++ unset)));
   cmdPath = p: "/" + concatStringsSep " " (lib.splitString "/" (lib.removePrefix "/" p));
 
   line = path: verb: props: concatStringsSep " " (filter (s: s != "") [(cmdPath path) verb props]);
-  entryLine = menu: e:
+  entryLine = menu: e: let
+    a = args e.properties (e.unset or []);
+  in
     if e.create
-    then line menu.path "add" (args e.properties)
+    then line menu.path "add" a
     else if e.identity.by == "find"
-    then line menu.path "set" "[ find ${args e.identity.where} ] ${args e.properties}"
-    else line menu.path "set" "${quote e.identity.value} ${args e.properties}";
+    then line menu.path "set" "[ find ${args e.identity.where []} ] ${a}"
+    else line menu.path "set" "${quote e.identity.value} ${a}";
   menuLines = menu:
     if menu ? properties
-    then [(line menu.path "set" (args menu.properties))]
+    then [(line menu.path "set" (args menu.properties (menu.unset or [])))]
     else map (entryLine menu) menu.entries;
 
   rsc = concatStringsSep "\n" (["# rosform: RouterOS ${schema.routeros}"] ++ lib.concatMap menuLines rendered) + "\n";

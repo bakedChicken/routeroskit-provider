@@ -14,8 +14,9 @@ import (
 	"github.com/bakedChicken/rosform/internal/client"
 )
 
-// fakeRouter is a small RouterOS REST server: list menus with add, set, remove and move, and
-// singleton menus with set. Booleans are stored as RouterOS prints them (true/false).
+// fakeRouter is a small RouterOS REST server: list menus with add, set, unset, remove and move,
+// and singleton menus with set and unset. Booleans are stored as RouterOS prints them
+// (true/false).
 type fakeRouter struct {
 	mu         sync.Mutex
 	lists      map[string][]client.Item
@@ -23,7 +24,9 @@ type fakeRouter struct {
 	next       int
 	// normalise rewrites a value as RouterOS would print it (menu, property, value).
 	normalise func(menu, prop, value string) string
-	log       []string
+	// defaults are values add gives properties it is not given (menu, property, value).
+	defaults map[string]map[string]string
+	log      []string
 }
 
 func newFakeRouter(t *testing.T) (*fakeRouter, *client.Client) {
@@ -97,6 +100,19 @@ func (f *fakeRouter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		fail(404, "no such command or directory")
+	case r.Method == http.MethodPost && last == "unset":
+		if it, ok := f.singletons[parent]; ok {
+			delete(it, args["value-name"])
+			reply([]any{})
+			return
+		}
+		i := slices.IndexFunc(f.lists[parent], func(it client.Item) bool { return it.ID() == args["numbers"] })
+		if i < 0 {
+			fail(400, "no such item")
+			return
+		}
+		delete(f.lists[parent][i], args["value-name"])
+		reply([]any{})
 	case r.Method == http.MethodPost && last == "set":
 		it, ok := f.singletons[parent]
 		if !ok {
@@ -129,6 +145,9 @@ func (f *fakeRouter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		it := client.Item{".id": fmt.Sprintf("*%X", f.next), "dynamic": "false", "disabled": "false"}
 		f.next++
+		for k, v := range f.defaults[menu] {
+			it[k] = v
+		}
 		for k, v := range args {
 			it[k] = f.value(menu, k, v)
 		}

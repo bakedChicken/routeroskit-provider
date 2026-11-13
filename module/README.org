@@ -29,7 +29,7 @@ in {
 | =tofu=    | OpenTofu configuration for the provider (Nix data)         |
 | =tofuJson= | the same as JSON, for =main.tf.json=                      |
 
-Modules receive =rosform.raw= as a module argument (see /Values/). =rosform.readSchema= reads a
+Modules receive =rosform.raw= and =rosform.unset= as a module argument (see /Values/). =rosform.readSchema= reads a
 schema file; =evalRouter= uses it for paths.
 
 * Options
@@ -91,6 +91,11 @@ host names where the syntax mentions =Hostname=, =DnsName= or =Name=.
 =rosform.raw "..."= is accepted by every property and rendered verbatim: the escape hatch for
 values the schema cannot describe, such as the empty list =band=""= on the int-typed LTE =band=.
 
+=rosform.unset= is accepted by every property and means it has no value, what an export writes as
+=!name=: =ip.dhcp-client.c9.dhcp-options = rosform.unset;=. The script writes =!dhcp-options=,
+the document lists it in the entry's =unset=, and the provider unsets it (README.org, /Properties
+without a value/).
+
 * Identity
 A later apply or diff finds each entry on the router by its /identity/:
 
@@ -132,7 +137,7 @@ Deterministic RouterOS commands, one per line, after a =# rosform: RouterOS <ver
 - In a menu: =set= commands (find and fixed entries) by key, then =add= commands. Adds of a named
   menu that name one another come after the entry they name (=interface list add include=LAN= after
   =LAN=); otherwise by key. A cycle fails evaluation. Ordered menus keep the list order.
-- Arguments are sorted by name. A value is written bare when it holds only =A-Za-z0-9_.,:/!@+*%-=,
+- Arguments are sorted by name; an unset property is =!name= among them. A value is written bare when it holds only =A-Za-z0-9_.,:/!@+*%-=,
   otherwise in double quotes with =\ " $ ?= and control characters escaped.
 - The script makes a router that has none of the added items match the configuration: a factory
   CHR or a router after =/system reset-configuration no-defaults=yes=. It does not remove items or
@@ -168,6 +173,7 @@ Deterministic RouterOS commands, one per line, after a =# rosform: RouterOS <ver
 | =path=, =kind=           | as in the schema                                                                           |
 | =ordered=                | entries are one ordered table (not on singletons)                                          |
 | =properties=             | singleton values, or the values of one entry                                               |
+| =unset=                  | names of properties set to =rosform.unset=, sorted; only where there are some (singletons and entries) |
 | =entries=                | in script order                                                                            |
 | =key=                    | the Nix attribute name (not on ordered entries)                                            |
 | =identity.by=            | =name= (=value=), =key= (=property=, =value=), =values= (the entry's properties), =find= (=where=), =position= (=value=, from 0) |
@@ -200,6 +206,7 @@ rosform.provider = {
 | =fixed= entry                           | =rosform_ip_service.<key>=                 | the properties and the key (=name = <key>=) |
 | =list= entry without a name             | =rosform_ip_address.<key>=                 | the properties                          |
 | entry with =find=                       | as its menu                                | plus =find=, bools as ="true"=/="false"= |
+| entry or singleton with =unset=         | as its kind                                | plus =unset=, the RouterOS names        |
 | ordered list                            | =rosform_ip_firewall_filter.this=          | =rules=, the entries in order (=find= as above) |
 
 Bool properties become Terraform bools; every other value stays the string the script would pass.
@@ -223,6 +230,7 @@ pkgs.writeText "main.tf.json" router.tofuJson
 | =testDeterministic*=                 | the module order does not change the output                               |
 | =testIdentity*=, =testAddsAfter...=, =testQuoting=, =testRawValue=, =testGoodValues= | identities, ordering, quoting, accepted values |
 | =testBad*=, =testUnknown*=, =testInt*=, ... | bad values fail evaluation; nix-unit matches the error message      |
+| =testIdentityFixedByKey=, =testFindInOrderedMenu=, =testUnset= | a fixed menu keyed by =interface=, the IPsec policy template in an ordered menu, =rosform.unset= in script, document and bridge |
 | =testBridge*=                        | the OpenTofu configuration: provider block, resource and attribute names, find, rules |
 
 =tests/r-dacha.export.rsc= is r-dacha's export, anonymised and with secrets fixture-data-removed.invalid; the model takes

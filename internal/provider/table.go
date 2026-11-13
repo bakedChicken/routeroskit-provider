@@ -36,10 +36,26 @@ type tableResource struct {
 }
 
 var (
-	_ resource.ResourceWithConfigure   = (*tableResource)(nil)
-	_ resource.ResourceWithImportState = (*tableResource)(nil)
-	_ resource.ResourceWithModifyPlan  = (*tableResource)(nil)
+	_ resource.ResourceWithConfigure      = (*tableResource)(nil)
+	_ resource.ResourceWithImportState    = (*tableResource)(nil)
+	_ resource.ResourceWithModifyPlan     = (*tableResource)(nil)
+	_ resource.ResourceWithValidateConfig = (*tableResource)(nil)
 )
+
+// ValidateConfig rejects a rule that both sets and unsets a property.
+func (r *tableResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
+	rules, ok, d := rulesOf(ctx, req.Config)
+	resp.Diagnostics.Append(d...)
+	if !ok {
+		return
+	}
+	for i, rule := range rules {
+		if both := conflictingUnset(r.props(), rule); len(both) > 0 {
+			resp.Diagnostics.AddAttributeError(path.Root("rules").AtListIndex(i).AtName("unset"), "Property set and unset",
+				"The rule sets and unsets "+joinNames(both)+"; leave it out of one.")
+		}
+	}
+}
 
 // tablePrivate is the private state of a table: one entry per rule in state, in the same order.
 type tablePrivate struct {
@@ -49,9 +65,10 @@ type tablePrivate struct {
 }
 
 // ruleHint says what an import id knows of a rule that the router cannot tell: the find that
-// selects a built-in item.
+// selects a built-in item, and the properties unset on purpose (an export's !name).
 type ruleHint struct {
-	Find map[string]string `json:"find,omitempty"`
+	Find  map[string]string `json:"find,omitempty"`
+	Unset []string          `json:"unset,omitempty"`
 }
 
 type rulePrivate struct {
@@ -79,6 +96,7 @@ func (r *tableResource) ruleType() types.ObjectType {
 		typ[p.Attr] = p.attrType()
 	}
 	typ["find"] = types.MapType{ElemType: types.StringType}
+	typ["unset"] = types.SetType{ElemType: types.StringType}
 	return types.ObjectType{AttrTypes: typ}
 }
 
@@ -98,6 +116,7 @@ func (r *tableResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 		Description: "Selects a built-in item (a default one, such as the template of /ip/ipsec/policy) by its properties, " +
 			`such as {default = "true"}. The rule sets its values and its place; it is never added or removed.`,
 	}
+	rule["unset"] = unsetAttribute(r.spec, nil)
 	resp.Schema = schema.Schema{
 		Description: resourceDescription(r.spec),
 		Attributes: map[string]schema.Attribute{
@@ -270,8 +289,11 @@ func (r *tableResource) plannedRules(cfg, prior []values) []values {
 	planned := make([]values, len(cfg))
 	for i, rule := range cfg {
 		out := values{}
+		unset := unsetOf(rule)
 		for _, p := range r.props() {
 			switch v := rule[p.Attr]; {
+			case slices.Contains(unset, p.Name):
+				out[p.Attr] = p.null()
 			case managed(v):
 				out[p.Attr] = v
 			case match[i] >= 0:
@@ -281,6 +303,7 @@ func (r *tableResource) plannedRules(cfg, prior []values) []values {
 			}
 		}
 		out["find"] = findValue(rule)
+		out["unset"] = unsetValue(rule)
 		planned[i] = out
 	}
 	return planned
@@ -394,6 +417,25 @@ func (r *tableResource) apply(ctx context.Context, cfg, plan, prior []values, pr
 	for _, it := range items {
 		byID[it.ID()] = it
 	}
+	unsetAny := false
+	for i := range cfg {
+		if it, ok := byID[ids[i]]; ok {
+			done, err := unsetPrinted(ctx, r.client, r.spec.Path, ids[i], unsetOf(cfg[i]), it)
+			if err != nil {
+				return nil, priv, fmt.Errorf("rule %d: %w", i+1, err)
+			}
+			unsetAny = unsetAny || done
+		}
+	}
+	if unsetAny {
+		if items, err = r.list(ctx); err != nil {
+			return nil, priv, err
+		}
+		byID = map[string]client.Item{}
+		for _, it := range items {
+			byID[it.ID()] = it
+		}
+	}
 	rules := make([]values, len(cfg))
 	next := tablePrivate{Rules: make([]rulePrivate, len(cfg))}
 	for i := range cfg {
@@ -410,6 +452,7 @@ func (r *tableResource) apply(ctx context.Context, cfg, plan, prior []values, pr
 			}
 		}
 		out["find"] = findValue(cfg[i])
+		out["unset"] = unsetValue(cfg[i])
 		rules[i] = out
 		next.Rules[i] = rulePrivate{ID: ids[i], Raw: recordRaw(props, cfg[i], it)}
 	}
@@ -598,10 +641,19 @@ func (r *tableResource) readRules(items []client.Item, prior []values, priv tabl
 		switch {
 		case j >= 0:
 			out["find"] = findValue(prior[j])
-		case hinted && hint.Find != nil:
-			out["find"] = stringMap(hint.Find)
+			out["unset"] = refreshUnset(prior[j]["unset"], it)
+		case hinted:
+			out["find"] = types.MapNull(types.StringType)
+			if hint.Find != nil {
+				out["find"] = stringMap(hint.Find)
+			}
+			out["unset"] = types.SetNull(types.StringType)
+			if len(hint.Unset) > 0 {
+				out["unset"] = refreshUnset(stringSet(hint.Unset), it)
+			}
 		default:
 			out["find"] = types.MapNull(types.StringType)
+			out["unset"] = types.SetNull(types.StringType)
 		}
 		rules = append(rules, out)
 		next.Rules = append(next.Rules, rp)
@@ -642,7 +694,8 @@ func (r *tableResource) Delete(ctx context.Context, _ resource.DeleteRequest, re
 
 // tableImportID is a JSON import id of a table: the menu path and, by RouterOS .id, what the
 // router cannot tell of a rule: {"path": "/ip/ipsec/policy", "rules": {"*FFFFFF": {"find":
-// {"default": "true"}}}}.
+// {"default": "true"}}}}, {"path": "/interface/wireguard/peers", "rules": {"*1": {"unset":
+// ["client-listen-port"]}}}.
 type tableImportID struct {
 	Path  string              `json:"path"`
 	Rules map[string]ruleHint `json:"rules"`

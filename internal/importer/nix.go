@@ -97,6 +97,9 @@ func writeEntryBody(b *strings.Builder, mi *menuInfo, e entry, indent string) {
 	for _, a := range e.props {
 		fmt.Fprintf(b, "%s%s = %s;\n", indent, nixName(a.Name), nixValue(mi, a.Name, a.Value))
 	}
+	for _, n := range e.unset {
+		fmt.Fprintf(b, "%s%s = rosform.unset;\n", indent, nixName(n))
+	}
 }
 
 // writeNix writes the module: one definition per singleton property, entry or ordered table.
@@ -112,6 +115,9 @@ func writeNix(outs []menuOut) string {
 		case "singleton":
 			for _, a := range o.entries[0].props {
 				fmt.Fprintf(&b, "  %s.%s = %s;\n", loc, nixName(a.Name), nixValue(mi, a.Name, a.Value))
+			}
+			for _, n := range o.entries[0].unset {
+				fmt.Fprintf(&b, "  %s.%s = rosform.unset;\n", loc, nixName(n))
 			}
 		case "table":
 			fmt.Fprintf(&b, "  %s = [\n", loc)

@@ -26,7 +26,7 @@
   # Nix integers are 64-bit signed: ranges that end at 2^64-1 are read as ending at 2^63-1.
   readSchema = file: builtins.fromJSON (builtins.replaceStrings ["18446744073709551615"] ["9223372036854775807"] (builtins.readFile file));
 in {
-  inherit (types) raw;
+  inherit (types) raw unset;
   inherit (bridge) toTofu resourceName;
   inherit readSchema;
 
@@ -47,7 +47,7 @@ in {
       else readSchema schema;
     generated = mkOptions s;
     eval = lib.evalModules {
-      specialArgs = {rosform = {inherit (types) raw;};} // specialArgs;
+      specialArgs = {rosform = {inherit (types) raw unset;};} // specialArgs;
       modules = [{inherit (generated) options;} providerOptions] ++ modules;
     };
     out = render {

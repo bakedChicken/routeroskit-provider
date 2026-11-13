@@ -54,8 +54,11 @@ in {
         then boolOf v
         else v;
       props = ps: lib.mapAttrs' (n: v: lib.nameValuePair (attr n) (value n v)) ps;
+      # unset takes RouterOS names; the provider checks them.
+      withUnset = x: lib.optionalAttrs (x ? unset) {inherit (x) unset;};
       entryBody = e:
         props e.properties
+        // withUnset e
         // lib.optionalAttrs (e.identity.by == "find") {
           find = lib.mapAttrs (_: v: let
             b = boolOf v;
@@ -72,7 +75,7 @@ in {
       dups = lib.unique (filter (n: lib.count (x: x == n) names > 1) names);
     in
       if m.kind == "singleton"
-      then {this = props m.properties;}
+      then {this = props m.properties // withUnset m;}
       else if r.kind == "table"
       then {this.rules = map entryBody entries;}
       else if dups != []

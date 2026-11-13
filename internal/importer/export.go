@@ -18,6 +18,8 @@ type command struct {
 	Name string
 	Find []arg
 	Args []arg
+	// Unset are the properties written as unset (!name): they have no value.
+	Unset []string
 }
 
 type arg struct {
@@ -141,7 +143,8 @@ func parseArgs(toks []string) (out []arg, unset []string, err error) {
 // line holding only a menu path makes it the menu of the following lines that start with a verb
 // (RouterOS writes them so when it puts a warning comment before a command). isMenu reports
 // whether a path is a menu, to find where the path ends and the verb begins. Lines with other
-// verbs or unknown menus are returned as problems; so are properties written as unset (!name).
+// verbs or unknown menus are returned as problems. Properties written as unset (!name) are in
+// the command's Unset.
 func parseExport(text string, isMenu func(string) bool) ([]command, []string) {
 	var cmds []command
 	var problems []string
@@ -185,7 +188,6 @@ func parseExport(text string, isMenu func(string) bool) ([]command, []string) {
 		current = ""
 		cmd := command{Line: n + 1, Path: path, Verb: rest[0]}
 		rest = rest[1:]
-		var unset []string
 		switch cmd.Verb {
 		case "add":
 		case "set":
@@ -218,12 +220,9 @@ func parseExport(text string, isMenu func(string) bool) ([]command, []string) {
 			bad("verb " + cmd.Verb + " is not add or set")
 			continue
 		}
-		if cmd.Args, unset, err = parseArgs(rest); err != nil {
+		if cmd.Args, cmd.Unset, err = parseArgs(rest); err != nil {
 			bad(err.Error())
 			continue
-		}
-		for _, u := range unset {
-			problems = append(problems, fmt.Sprintf("export line %d: %s %s is unset on the router; rosform leaves it unmanaged", n+1, cmd.Path, u))
 		}
 		cmds = append(cmds, cmd)
 	}

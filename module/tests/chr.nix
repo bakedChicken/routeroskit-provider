@@ -35,12 +35,12 @@ in
           return frozenset(v.split(",")) if isinstance(v, str) and "," in v else v
 
 
-      def differences(where, item, properties):
+      def differences(where, item, properties, unset=()):
           return [
               f"{where}: {k} is {item.get(k)!r}, want {v!r}"
               for k, v in properties.items()
               if norm(item.get(k)) != norm(v)
-          ]
+          ] + [f"{where}: {k} is {item[k]!r}, want no value" for k in unset if k in item]
 
 
       def find(items, identity, properties):
@@ -65,7 +65,7 @@ in
           for menu in desired["menus"]:
               path = menu["path"]
               if menu["kind"] == "singleton":
-                  problems += differences(path, chr_rest("GET", path[1:]), menu["properties"])
+                  problems += differences(path, chr_rest("GET", path[1:]), menu["properties"], menu.get("unset", []))
                   continue
               items = chr_rest("GET", path[1:])
               if menu["ordered"]:
@@ -78,14 +78,14 @@ in
                       problems.append(f"{path}: {len(items)} items, want {len(menu['entries'])}")
                       continue
                   for n, (item, entry) in enumerate(zip(items, menu["entries"])):
-                      problems += differences(f"{path}[{n}]", item, entry["properties"])
+                      problems += differences(f"{path}[{n}]", item, entry["properties"], entry.get("unset", []))
                   continue
               for entry in menu["entries"]:
                   found = find(items, entry["identity"], entry["properties"])
                   if len(found) != 1:
                       problems.append(f"{path} {entry['key']}: {len(found)} items match {entry['identity']}")
                       continue
-                  problems += differences(f"{path} {entry['key']}", found[0], entry["properties"])
+                  problems += differences(f"{path} {entry['key']}", found[0], entry["properties"], entry.get("unset", []))
           print("\n".join(problems))
           t.assertEqual(problems, [])
     '';

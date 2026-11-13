@@ -18,6 +18,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/mapplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
@@ -87,6 +88,7 @@ func (r *itemResource) Schema(_ context.Context, _ resource.SchemaRequest, resp 
 	for _, p := range r.spec.Props {
 		attrs[p.Attr] = itemAttribute(r.spec, p, r.isKey(p))
 	}
+	attrs["unset"] = unsetAttribute(r.spec, r.spec.Key)
 	resp.Schema = schema.Schema{
 		Description: resourceDescription(r.spec),
 		Attributes:  attrs,
@@ -135,20 +137,20 @@ func itemAttribute(spec *menuSpec, p prop, key bool) schema.Attribute {
 			Optional:      true,
 			Computed:      true,
 			Description:   desc + " The key that identifies the item unless find is set; changing it replaces the resource.",
-			PlanModifiers: []planmodifier.String{keepUnset{}, stringplanmodifier.RequiresReplaceIfConfigured()},
+			PlanModifiers: []planmodifier.String{keepUnset{p.Name}, stringplanmodifier.RequiresReplaceIfConfigured()},
 		}
 	case !p.Settable && p.Bool:
 		return schema.BoolAttribute{Computed: true, Description: desc + " Read-only.", PlanModifiers: []planmodifier.Bool{keepReadOnly{spec, p.Name}}}
 	case !p.Settable:
 		return schema.StringAttribute{Computed: true, Sensitive: p.Sensitive, Description: desc + " Read-only.", PlanModifiers: []planmodifier.String{keepReadOnly{spec, p.Name}}}
 	case p.Bool:
-		mods := []planmodifier.Bool{keepUnset{}}
+		mods := []planmodifier.Bool{keepUnset{p.Name}}
 		if p.CreateOnly {
 			mods = append(mods, boolplanmodifier.RequiresReplaceIfConfigured())
 		}
 		return schema.BoolAttribute{Optional: true, Computed: true, Description: desc, PlanModifiers: mods}
 	default:
-		mods := []planmodifier.String{keepUnset{}}
+		mods := []planmodifier.String{keepUnset{p.Name}}
 		if p.CreateOnly {
 			mods = append(mods, stringplanmodifier.RequiresReplaceIfConfigured())
 		}
@@ -157,27 +159,43 @@ func itemAttribute(spec *menuSpec, p prop, key bool) schema.Attribute {
 }
 
 // keepUnset plans the prior value for a property the configuration leaves out, so that leaving a
-// property out never plans a change: rosform does not manage it.
-type keepUnset struct{}
+// property out never plans a change: rosform does not manage it. A property the configuration
+// lists in unset is planned to have no value.
+type keepUnset struct{ name string }
 
 func (keepUnset) Description(context.Context) string {
-	return "A property left out of the configuration keeps the value in state."
+	return "A property left out of the configuration keeps the value in state; one listed in unset has none."
 }
 
 func (k keepUnset) MarkdownDescription(ctx context.Context) string { return k.Description(ctx) }
 
-func (keepUnset) PlanModifyString(_ context.Context, req planmodifier.StringRequest, resp *planmodifier.StringResponse) {
-	if req.State.Raw.IsNull() || !req.ConfigValue.IsNull() {
-		return
+// unsetInConfig reports whether the configuration lists the property in unset.
+func (k keepUnset) unsetInConfig(ctx context.Context, cfg tfsdk.Config) bool {
+	var set types.Set
+	if d := cfg.GetAttribute(ctx, path.Root("unset"), &set); d.HasError() {
+		return false
 	}
-	resp.PlanValue = req.StateValue
+	return slices.Contains(unsetOf(values{"unset": set}), k.name)
 }
 
-func (keepUnset) PlanModifyBool(_ context.Context, req planmodifier.BoolRequest, resp *planmodifier.BoolResponse) {
-	if req.State.Raw.IsNull() || !req.ConfigValue.IsNull() {
-		return
+func (k keepUnset) PlanModifyString(ctx context.Context, req planmodifier.StringRequest, resp *planmodifier.StringResponse) {
+	switch {
+	case !req.ConfigValue.IsNull():
+	case k.unsetInConfig(ctx, req.Config):
+		resp.PlanValue = types.StringNull()
+	case !req.State.Raw.IsNull():
+		resp.PlanValue = req.StateValue
 	}
-	resp.PlanValue = req.StateValue
+}
+
+func (k keepUnset) PlanModifyBool(ctx context.Context, req planmodifier.BoolRequest, resp *planmodifier.BoolResponse) {
+	switch {
+	case !req.ConfigValue.IsNull():
+	case k.unsetInConfig(ctx, req.Config):
+		resp.PlanValue = types.BoolNull()
+	case !req.State.Raw.IsNull():
+		resp.PlanValue = req.StateValue
+	}
 }
 
 // keepReadOnly plans the value in state for a read-only property on an update that cannot change
@@ -216,7 +234,7 @@ func (k keepReadOnly) keep(cfg, state values) bool {
 			return false
 		}
 	}
-	return true
+	return slices.Equal(unsetOf(cfg), unsetOf(state))
 }
 
 func (k keepReadOnly) plan(ctx context.Context, cfgG, stateG getter, planned attr.Value, stateRaw bool) bool {
@@ -243,13 +261,18 @@ func (k keepReadOnly) PlanModifyBool(ctx context.Context, req planmodifier.BoolR
 	}
 }
 
-// ValidateConfig requires the key or find on list and fixed items.
+// ValidateConfig requires the key or find on list and fixed items, and no property both set and
+// unset.
 func (r *itemResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
+	cfg, d := readObject(ctx, req.Config)
+	resp.Diagnostics.Append(d...)
+	if both := conflictingUnset(r.spec.Props, cfg); len(both) > 0 {
+		resp.Diagnostics.AddAttributeError(path.Root("unset"), "Property set and unset",
+			"The configuration sets and unsets "+joinNames(both)+"; leave it out of one.")
+	}
 	if r.spec.Key == nil {
 		return
 	}
-	cfg, d := readObject(ctx, req.Config)
-	resp.Diagnostics.Append(d...)
 	k, f := cfg[r.spec.Key.Attr], cfg["find"]
 	if (k == nil || k.IsNull()) && (f == nil || f.IsNull()) {
 		resp.Diagnostics.AddAttributeError(path.Root(r.spec.Key.Attr), "Missing key",
@@ -445,7 +468,17 @@ func (r *itemResource) apply(ctx context.Context, cfg values, priv itemPrivate, 
 			}
 		}
 		it, err := r.client.Get(ctx, r.spec.Path)
-		return it, itemPrivate{Raw: recordRaw(r.spec.settable(), cfg, it)}, err
+		if err != nil {
+			return nil, priv, err
+		}
+		if done, err := unsetPrinted(ctx, r.client, r.spec.Path, "", unsetOf(cfg), it); err != nil {
+			return nil, priv, err
+		} else if done {
+			if it, err = r.client.Get(ctx, r.spec.Path); err != nil {
+				return nil, priv, err
+			}
+		}
+		return it, itemPrivate{Raw: recordRaw(r.spec.settable(), cfg, it)}, nil
 	}
 	find := findOf(cfg)
 	var it client.Item
@@ -494,6 +527,13 @@ func (r *itemResource) apply(ctx context.Context, cfg values, priv itemPrivate, 
 	if err != nil {
 		return nil, priv, err
 	}
+	if done, err := unsetPrinted(ctx, r.client, r.spec.Path, it.ID(), unsetOf(cfg), it); err != nil {
+		return nil, priv, err
+	} else if done {
+		if it, err = r.client.GetItem(ctx, r.spec.Path, it.ID()); err != nil {
+			return nil, priv, err
+		}
+	}
 	return it, itemPrivate{Raw: recordRaw(r.spec.settable(), cfg, it), ID: it.ID()}, nil
 }
 
@@ -511,6 +551,7 @@ func (r *itemResource) state(plan values, it client.Item) types.Object {
 	if r.hasFind() {
 		out["find"] = findValue(plan)
 	}
+	out["unset"] = unsetValue(plan)
 	out["id"] = types.StringValue(r.id(out, it))
 	return types.ObjectValueMust(r.objectType(), out)
 }
@@ -533,7 +574,7 @@ func (r *itemResource) id(v values, it client.Item) string {
 }
 
 func (r *itemResource) objectType() map[string]attr.Type {
-	typ := map[string]attr.Type{"id": types.StringType}
+	typ := map[string]attr.Type{"id": types.StringType, "unset": types.SetType{ElemType: types.StringType}}
 	if r.hasFind() {
 		typ["find"] = types.MapType{ElemType: types.StringType}
 	}
@@ -624,6 +665,7 @@ func (r *itemResource) readItem(prior values, priv itemPrivate, it client.Item) 
 	if r.hasFind() {
 		out["find"] = findValue(prior)
 	}
+	out["unset"] = refreshUnset(prior["unset"], it)
 	out["id"] = types.StringValue(r.id(out, it))
 	return types.ObjectValueMust(r.objectType(), out)
 }
@@ -655,11 +697,12 @@ func (r *itemResource) Delete(ctx context.Context, req resource.DeleteRequest, r
 	}
 }
 
-// importID is an import id given as a JSON object: find, and for unkeyed menus the values that
-// find the item.
+// importID is an import id given as a JSON object: find, or the key of a keyed menu, or for
+// unkeyed menus the values that find the item; and unset, the properties that have no value.
 type importID struct {
 	Find  map[string]string
 	Where map[string]string
+	Unset []string
 }
 
 func parseImportID(id string) (importID, error) {
@@ -682,6 +725,21 @@ func parseImportID(id string) (importID, error) {
 	}
 	out := importID{Where: map[string]string{}}
 	for k, v := range raw {
+		if k == "unset" {
+			names, ok := v.([]any)
+			if !ok {
+				return out, fmt.Errorf("unset must be a list of property names")
+			}
+			for _, n := range names {
+				s, ok := n.(string)
+				if !ok {
+					return out, fmt.Errorf("unset must be a list of property names")
+				}
+				out.Unset = append(out.Unset, s)
+			}
+			sort.Strings(out.Unset)
+			continue
+		}
 		if k == "find" {
 			m, ok := v.(map[string]any)
 			if !ok {
@@ -699,26 +757,40 @@ func parseImportID(id string) (importID, error) {
 }
 
 func (r *itemResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
+	var id importID
+	isJSON := strings.HasPrefix(strings.TrimSpace(req.ID), "{")
+	if isJSON {
+		var err error
+		if id, err = parseImportID(req.ID); err != nil {
+			resp.Diagnostics.AddError("Bad import id", "The JSON import id: "+err.Error())
+			return
+		}
+		if len(id.Unset) > 0 {
+			resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("unset"), id.Unset)...)
+		}
+	}
 	if r.spec.Kind == kindSingleton {
-		if req.ID != "." {
-			resp.Diagnostics.AddError("Bad import id", `Import a singleton menu with the id ".".`)
+		if (!isJSON && req.ID != ".") || (isJSON && (id.Find != nil || len(id.Where) > 0)) {
+			resp.Diagnostics.AddError("Bad import id", `Import a singleton menu with the id ".", or {"unset": [...]}.`)
 			return
 		}
 		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), ".")...)
 		return
 	}
-	if strings.HasPrefix(strings.TrimSpace(req.ID), "{") {
-		id, err := parseImportID(req.ID)
-		if err != nil {
-			resp.Diagnostics.AddError("Bad import id", "The JSON import id: "+err.Error())
-			return
-		}
+	if isJSON && id.Find == nil && r.spec.Key != nil && len(id.Where) == 1 && id.Where[r.spec.Key.Name] != "" {
+		// {"name": "client1", "unset": [...]}: the key.
+		key := id.Where[r.spec.Key.Name]
+		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), key)...)
+		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root(r.spec.Key.Attr), key)...)
+		return
+	}
+	if isJSON {
 		if id.Find != nil {
 			resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("find"), id.Find)...)
 		}
 		switch {
 		case id.Find == nil && r.spec.Kind != kindUnkeyed:
-			resp.Diagnostics.AddError("Bad import id", "Import with the "+r.spec.Key.Name+", or a JSON object with find.")
+			resp.Diagnostics.AddError("Bad import id", "Import with the "+r.spec.Key.Name+", or a JSON object with find or the "+r.spec.Key.Name+".")
 			return
 		case len(id.Where) > 0 && (id.Find != nil || r.spec.Kind != kindUnkeyed):
 			resp.Diagnostics.AddError("Bad import id", "A JSON import id holds either find or the values of an unkeyed item, not both.")

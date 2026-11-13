@@ -2,7 +2,8 @@
 #
 # A property option accepts a Nix bool, int, string or list (where the property takes several
 # values) and checks every atom of it against the schema type. `raw "..."` is the escape hatch for
-# values the schema cannot describe: it is accepted by every property and rendered as is.
+# values the schema cannot describe: it is accepted by every property and rendered as is. `unset`
+# says the property has no value (an export's !name); it too is accepted by every property.
 {lib}: let
   inherit (builtins) match elem all any isBool isInt isString isList isAttrs head elemAt length filter;
 
@@ -131,9 +132,10 @@
   takesList = prop: (prop.multiple or false) || elem prop.type ["string" "unknown"];
 
   isRaw = v: isAttrs v && (v._type or null) == "rosform-raw";
+  isUnset = v: isAttrs v && (v._type or null) == "rosform-unset";
 
   checkValue = prop: v:
-    if isRaw v
+    if isRaw v || isUnset v
     then true
     else if isBool v
     then elem prop.type ["bool" "unknown"] || elem "yes" (prop.keywords or [])
@@ -167,7 +169,10 @@
     + lib.optionalString (prop.negatable or false) ", may start with !"
     + lib.optionalString (takesList prop) ", or a list";
 in {
-  inherit isRaw isIPv4 isIPv6 isHostname isMac isDuration;
+  inherit isRaw isUnset isIPv4 isIPv6 isHostname isMac isDuration;
+
+  # unset — the property has no value: "!name" in the script, listed in the document's unset.
+  unset = {_type = "rosform-unset";};
 
   # raw "..." — rendered verbatim, never checked.
   raw = value: {

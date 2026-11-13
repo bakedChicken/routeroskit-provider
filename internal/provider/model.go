@@ -70,7 +70,7 @@ func (m *menuSpec) settable() []prop {
 // attribute every rosform resource has; RouterOS properties with these names get a ros_ prefix.
 var reservedAttrs = []string{
 	"connection", "count", "depends_on", "for_each", "lifecycle", "provider", "provisioner", "id",
-	"find", "builtin",
+	"find", "builtin", "unset",
 }
 
 var nonIdent = regexp.MustCompile(`[^a-z0-9]+`)

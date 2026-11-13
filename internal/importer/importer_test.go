@@ -244,3 +244,45 @@ func TestImportTableBuiltIn(t *testing.T) {
 		t.Errorf("imports: %v", res.Imports)
 	}
 }
+
+// TestImportUnset: properties an export writes as unset (!name) import as rosform.unset, and the
+// import ids name them so the first plan after the import is empty.
+func TestImportUnset(t *testing.T) {
+	export := "/interface wireguard peers add allowed-address=10.6.0.2/32 !client-listen-port interface=wg1 name=peer1 public-key=\"k1\"\n" +
+		"/ip dhcp-client add !dhcp-options disabled=yes interface=ether1 name=c9\n" +
+		"/ip address add address=10.9.0.1/24 interface=ether1 !network\n"
+	c := itemsRouter(t, map[string][]client.Item{
+		"/interface/wireguard/peers": {{".id": "*1", "allowed-address": "10.6.0.2/32", "interface": "wg1", "name": "peer1", "public-key": "k1", "dynamic": "false"}},
+		"/ip/dhcp-client":            {{".id": "*2", "disabled": "true", "interface": "ether1", "name": "c9", "dynamic": "false"}},
+		"/ip/address":                {{".id": "*3", "address": "10.9.0.1/24", "interface": "ether1", "dynamic": "false"}},
+	})
+	res, err := Run(context.Background(), c, export)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Problems) > 0 {
+		t.Errorf("problems: %v", res.Problems)
+	}
+	for _, want := range []string{
+		"      client-listen-port = rosform.unset;\n",
+		"  ip.dhcp-client.c9 = {\n    disabled = true;\n    interface = \"ether1\";\n    dhcp-options = rosform.unset;\n  };\n",
+		"    network = rosform.unset;\n",
+	} {
+		if !strings.Contains(res.Nix, want) {
+			t.Errorf("module lacks %q:\n%s", want, res.Nix)
+		}
+	}
+	ids := map[string]string{}
+	for _, i := range res.Imports {
+		ids[i.To] = i.ID
+	}
+	for to, id := range map[string]string{
+		"rosform_interface_wireguard_peers.this": `{"path":"/interface/wireguard/peers","rules":{"*1":{"unset":["client-listen-port"]}}}`,
+		"rosform_ip_dhcp_client.c9":              `{"name":"c9","unset":["dhcp-options"]}`,
+		"rosform_ip_address._10-9-0-1-24-ether1": `{"address":"10.9.0.1/24","interface":"ether1","unset":["network"]}`,
+	} {
+		if ids[to] != id {
+			t.Errorf("import %s: %q, want %q (all: %v)", to, ids[to], id, ids)
+		}
+	}
+}

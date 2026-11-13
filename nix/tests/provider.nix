@@ -84,6 +84,19 @@ in
       ]
 
 
+      peer = {"interface": "wg1", "public_key": "v/oIzPyFm1FPHrqhytZgsKjU7mUToQHLrW+Tb5e601M=", "allowed_address": "10.6.0.2/32", "endpoint_address": "192.0.2.9", "endpoint_port": "13231"}
+
+
+      def unset_state():
+          client = [c for c in chr_rest("GET", "ip/dhcp-client") if c.get("name") == "c9"]
+          peers = static("interface/wireguard/peers")
+          return [("dhcp-options" in c) for c in client], [("client-listen-port" in p) for p in peers]
+
+
+      def static(menu):
+          return [i for i in chr_rest("GET", menu) if i.get("dynamic") != "true"]
+
+
       def resources(order, extra_addresses={}):
           return {
               "rosform_system_identity": {"this": {"name": "rosform-m3"}},
@@ -91,6 +104,14 @@ in
               "rosform_ip_firewall_filter": {"this": {"rules": [rules[n] for n in order]}},
               # An ordered menu with its built-in template, set in place and kept last.
               "rosform_ip_ipsec_policy": {"this": {"rules": policies}},
+              # Properties that must have no value: dhcp-options has a default to unset,
+              # client-listen-port has none after add.
+              "rosform_ip_dhcp_client": {"c9": {"name": "c9", "interface": "ether1", "disabled": True, "unset": ["dhcp-options"]}},
+              "rosform_interface_wireguard": {"wg1": {"name": "wg1", "listen_port": "13231"}},
+              "rosform_interface_wireguard_peers": {"this": {
+                  "rules": [{**peer, "unset": ["client-listen-port"]}],
+                  "depends_on": ["rosform_interface_wireguard.wg1"],
+              }},
               # A fixed menu keyed by interface, not name.
               "rosform_queue_interface": {"ether1": {"interface": "ether1", "queue": "ethernet-default"}},
           }
@@ -126,6 +147,28 @@ in
           t.assertEqual([r.get("comment") for r in filt], ["ssh", "est", "invalid"])
           # Moved, not re-created.
           t.assertEqual({r["comment"]: r[".id"] for r in filt}, ids_before)
+          assert_empty_plan()
+
+      with subtest("unset properties are unset, kept unset and imported"):
+          t.assertEqual(unset_state(), ([False], [False]))
+          # Set outside tofu: the plan unsets them again.
+          client9 = [c for c in chr_rest("GET", "ip/dhcp-client") if c.get("name") == "c9"][0]
+          chr_rest("PATCH", "ip/dhcp-client/" + client9[".id"], {"dhcp-options": "hostname"})
+          peer_id = static("interface/wireguard/peers")[0][".id"]
+          chr_rest("PATCH", "interface/wireguard/peers/" + peer_id, {"client-listen-port": "1234"})
+          t.assertEqual(unset_state(), ([True], [True]))
+          out = tofu("plan")
+          print(out)
+          t.assertIn("0 to add, 2 to change, 0 to destroy", out)
+          tofu("apply", "-auto-approve")
+          t.assertEqual(unset_state(), ([False], [False]))
+          assert_empty_plan()
+          # Imported with the unset properties in the import ids: the plan is empty.
+          for name in ["rosform_ip_dhcp_client.c9", "rosform_interface_wireguard_peers.this"]:
+              client.succeed(f"cd /work && TF_CLI_CONFIG_FILE=/etc/tofurc tofu state rm {name}")
+          tofu("import", "rosform_ip_dhcp_client.c9", json.dumps({"name": "c9", "unset": ["dhcp-options"]}))
+          tofu("import", "rosform_interface_wireguard_peers.this",
+               json.dumps({"path": "/interface/wireguard/peers", "rules": {peer_id: {"unset": ["client-listen-port"]}}}))
           assert_empty_plan()
 
       with subtest("an ordered menu with a built-in item imports to an empty plan"):
@@ -183,6 +226,8 @@ in
           tofu("destroy", "-auto-approve")
           t.assertEqual(m3_addresses(), {})
           t.assertEqual(static_filter(), [])
+          t.assertEqual([c for c in chr_rest("GET", "ip/dhcp-client") if c.get("name") == "c9"], [])
+          t.assertEqual(static("interface/wireguard/peers"), [])
           # Built-in items stay, set as they were.
           pol = chr_rest("GET", "ip/ipsec/policy")
           t.assertEqual([(p.get("default"), p["dst-address"]) for p in pol], [("true", "192.0.2.10/8")])

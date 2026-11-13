@@ -122,7 +122,7 @@ provider "rosform" {
 | Menu kind (schema)            | Resource                                                    | Destroy                     | Import id                 |
 |-------------------------------+-------------------------------------------------------------+-----------------------------+---------------------------|
 | =singleton=                   | sets the menu's properties (=rosform_system_identity=)      | no-op: values stay          | =.=                       |
-| =list=, =add= takes =name=    | one item, found by its name (=rosform_interface_vlan=)      | removes the item            | the name                  |
+| =list=, =add= takes =name=    | one item, found by its name (=rosform_interface_vlan=)      | removes the item            | the name, or JSON         |
 | =list= without a name         | one item, found by its values (=rosform_ip_address=)        | removes the item            | JSON of values            |
 | =fixed=                       | one existing item, found by its key; create adopts it       | no-op: the item stays       | the key                   |
 | =list= with =ordered=         | the whole table as an ordered =rules= list                  | removes every static item   | the menu path             |
@@ -151,6 +151,12 @@ An item resource never stores RouterOS's =.id= as its identity: ids change acros
   equal. Create adopts the item and sets the configured properties; destroy leaves it. With find,
   the name is optional (it is read from the router) and may be set to rename the item. Import with
   a JSON id: ={"find": {"default-name": "wifi1"}}=.
+
+A JSON import id may also hold =unset=, the properties imported as having no value, so the first
+plan is empty: ={"name": "c9", "unset": ["dhcp-options"]}= (a keyed item by its key),
+={"find": {...}, "unset": [...]}=, ={"address": "...", "unset": [...]}=, and ={"unset": [...]}= for
+a singleton. A table's JSON id names its rules by =.id=: ={"path": "/interface/wireguard/peers",
+"rules": {"*1": {"unset": ["client-listen-port"]}}}=.
 - /By values/: items of list menus without a name (=/ip/address=, =/interface/list/member=,
   =/ip/firewall/address-list=, ...). Create adds the item and keeps its =.id= in private state with
   the values RouterOS printed for the configured properties. Refresh finds the item by that
@@ -178,6 +184,26 @@ those an item has for its lifetime (=dynamic=, =default=, =builtin=, =default-na
 value in every update, and all of them do when the update sets only =comment=. Their state then
 keeps the value until the next refresh reads the router's. Any other update plans them as known
 after apply (a new =address= changes =actual-interface=).
+
+** Properties without a value (=unset=)
+RouterOS tells a property that has no value from one that has its default: an export writes it
+as =!name= (=/ip dhcp-client add !dhcp-options ...=, =/interface wireguard peers add
+!client-listen-port ...=), REST leaves it out of the item, and the console command =unset= makes
+it so. Every resource and every table rule takes =unset=, a set of RouterOS property names that
+must have no value:
+
+#+begin_src hcl
+resource "rosform_ip_dhcp_client" "c9" {
+  name      = "c9"
+  interface = "ether1"
+  unset     = ["dhcp-options"] # add gives it hostname,clientid; apply unsets it
+}
+#+end_src
+
+Apply runs =unset= for every listed property the router prints (after =add= too, for a default).
+A refresh that finds one printed again drops it from the state's =unset=, so the plan unsets it
+again. The plan shows a listed property as null; one listed and also set fails validation. The
+names must be settable properties of the menu, and not the key.
 
 RouterOS may print a value differently from how it was set (=protocol=6= prints as =tcp=). After an
 apply rosform records, in private state, what the router printed for each managed property; while
@@ -213,7 +239,10 @@ over the plugin protocol so the framework validates every generated resource sch
 filesystem mirror against CHR: identity, two addresses, three filter rules and a queue of
 =/queue/interface=, empty re-plan, reorder, an address and a rule removed and added again over
 REST (new =.id=s, found again by their values: the plan is empty and the next apply adds
-nothing), import of an address made over REST, destroy.
+nothing), a comment change whose plan shows only the comment, a DHCP client and a WireGuard peer
+with properties unset (set again outside tofu, unset again, imported with =unset=), the IPsec
+policy template as a rule with =find= (imported with its hint), import of an address made over
+REST, destroy.
 
 * Whole-router import
 =cmd/rosform-import= reads a live router and writes its configuration as a module (=module/=) and
@@ -251,9 +280,10 @@ of a menu the provider has a resource for:
 
 Sensitive values (passwords, keys) are not exported and so not imported: the provider leaves them
 unmanaged until the module sets them. Values the module's types cannot take as RouterOS prints
-them (an empty value of a typed property) are written as =rosform.raw=. The command prints, per
-menu, how many entries it imported or why it skipped the menu, and every line it could not use
-(a property written as unset, =!name=, stays unmanaged). =-export file.rsc= reads a saved terse
+them (an empty value of a typed property) are written as =rosform.raw=. A property the export
+writes as unset (=!name=) is written as =rosform.unset=, and its import id lists it in =unset=.
+The command prints, per menu, how many entries it imported or why it skipped the menu, and every
+line it could not use. =-export file.rsc= reads a saved terse
 export instead of exporting on the router. Items RouterOS adds and drops by itself are left out
 (CHR's =/system/keymat-provider default= exists after the first boot only).
 
@@ -267,7 +297,8 @@ that the bridge makes exactly the resources those import blocks adopt.
 ports (ether1 to ether5 like r-dacha, ether6 on the test network) and imports
 =nix/tests/r-dacha-chr.rsc=: r-dacha's export without the hardware CHR lacks (=/interface lte=,
 =/interface lte apn=, the wifi radios, =/interface ethernet switch=) and what refers to it. Then
-1. =rosform-import= writes =router.nix= and =imports.tf.json= on the client;
+1. =rosform-import= writes =router.nix= and =imports.tf.json= on the client (CHR exports the
+   WireGuard peer with =!client-listen-port=, imported as =rosform.unset=);
 2. the module renders through the bridge (=nix-instantiate= on the client) to =main.tf.json=, and
    =tofu plan= shows only imports, one per import block; after =tofu apply= the plan is empty;
 3. the test edits =router.nix=: the first two =ip.firewall.filter= rules swap places, the address

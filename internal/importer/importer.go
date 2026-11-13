@@ -167,6 +167,7 @@ type entry struct {
 	key   string            // Nix attribute name (not for singletons and rules)
 	find  map[string]string // find, as RouterOS prints the values
 	props []arg             // the values, as RouterOS prints them over REST
+	unset []string          // the properties that have no value (!name in the export), sorted
 	id    string            // the import id of a keyed item: its name
 	where []arg             // unkeyed items: values that select the item, for its import id
 }
@@ -267,6 +268,22 @@ func props(mi *menuInfo, verb string, args []arg, it client.Item, skip ...string
 	return out, probs
 }
 
+// unsetOf returns the unset properties of an export line that the module can write with verb,
+// sorted; the others are problems.
+func unsetOf(mi *menuInfo, verb string, cmd command) ([]string, []string) {
+	var out, probs []string
+	for _, n := range cmd.Unset {
+		p, ok := mi.schema.Property(n)
+		if !ok || !writable(p) || !slices.Contains(p.In, verb) {
+			probs = append(probs, fmt.Sprintf("%s: !%s is not a property %s takes; left out", mi.schema.Path, n, verb))
+			continue
+		}
+		out = append(out, n)
+	}
+	sort.Strings(out)
+	return out, probs
+}
+
 // findOf is the find of a set line as RouterOS prints values (yes is true); a bare name selects
 // by the menu's key (name, or the key of a fixed menu such as /queue/interface's interface).
 func findOf(c command, key string) []arg {
@@ -309,12 +326,17 @@ func importMenu(ctx context.Context, c *client.Client, mi *menuInfo, cmds []comm
 			return out, nil, err
 		}
 		var all []arg
+		var unset []string
 		for _, cmd := range cmds {
 			ps, pr := props(mi, "set", cmd.Args, it)
 			all = append(all, ps...)
 			probs = append(probs, pr...)
+			us, pr := unsetOf(mi, "set", cmd)
+			unset = append(unset, us...)
+			probs = append(probs, pr...)
 		}
-		out.entries = []entry{{props: all}}
+		sort.Strings(unset)
+		out.entries = []entry{{props: all, unset: unset}}
 		return out, probs, nil
 	}
 	items, err := c.List(ctx, mi.schema.Path)
@@ -444,7 +466,9 @@ func importMenu(ctx context.Context, c *client.Client, mi *menuInfo, cmds []comm
 			e.key = key(want)
 		}
 		probs = append(probs, pr...)
-		if cmd.Verb == "set" && len(e.props) == 0 {
+		e.unset, pr = unsetOf(mi, cmd.Verb, cmd)
+		probs = append(probs, pr...)
+		if cmd.Verb == "set" && len(e.props) == 0 && len(e.unset) == 0 {
 			continue // nothing set: the module has no entry for it
 		}
 		e.id = it[keyName]
@@ -563,14 +587,32 @@ func whereOf(mi *menuInfo, configured []arg, it client.Item, items []client.Item
 // importsOf returns the import blocks of one menu.
 func importsOf(o menuOut) []Import {
 	r := o.info.resource
+	// withUnset adds the unset properties to a JSON import id.
+	withUnset := func(id map[string]any, e entry) string {
+		if len(e.unset) > 0 {
+			id["unset"] = e.unset
+		}
+		b, _ := json.Marshal(id)
+		return string(b)
+	}
 	switch r.Kind {
 	case "singleton":
+		if len(o.entries[0].unset) > 0 {
+			return []Import{{To: r.Type + ".this", ID: withUnset(map[string]any{}, o.entries[0])}}
+		}
 		return []Import{{To: r.Type + ".this", ID: "."}}
 	case "table":
 		hints := map[string]any{}
 		for _, e := range o.entries {
+			h := map[string]any{}
 			if e.find != nil {
-				hints[e.item] = map[string]any{"find": e.find}
+				h["find"] = e.find
+			}
+			if len(e.unset) > 0 {
+				h["unset"] = e.unset
+			}
+			if len(h) > 0 {
+				hints[e.item] = h
 			}
 		}
 		if len(hints) == 0 {
@@ -584,11 +626,15 @@ func importsOf(o menuOut) []Import {
 		var id string
 		switch {
 		case e.find != nil:
-			b, _ := json.Marshal(map[string]any{"find": e.find})
-			id = string(b)
+			id = withUnset(map[string]any{"find": e.find}, e)
 		case r.Kind == "unkeyed":
-			b, _ := json.Marshal(toMap(e.where))
-			id = string(b)
+			where := map[string]any{}
+			for k, v := range toMap(e.where) {
+				where[k] = v
+			}
+			id = withUnset(where, e)
+		case len(e.unset) > 0:
+			id = withUnset(map[string]any{r.Key: e.id}, e)
 		default:
 			id = e.id
 		}

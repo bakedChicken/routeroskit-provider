@@ -52,8 +52,8 @@ func TestNixString(t *testing.T) {
 func TestParseExportMenuLine(t *testing.T) {
 	text := "/ipv6 nd\r\n# automatic dns option advertising is not started\r\nadd advertise-dns=self interface=vlan20 !mtu\r\n"
 	cmds, problems := parseExport(text, func(p string) bool { return p == "/ipv6/nd" || p == "/ipv6" })
-	want := []command{{Line: 3, Path: "/ipv6/nd", Verb: "add", Args: []arg{{"advertise-dns", "self"}, {"interface", "vlan20"}}}}
-	if !reflect.DeepEqual(cmds, want) || len(problems) != 1 {
+	want := []command{{Line: 3, Path: "/ipv6/nd", Verb: "add", Args: []arg{{"advertise-dns", "self"}, {"interface", "vlan20"}}, Unset: []string{"mtu"}}}
+	if !reflect.DeepEqual(cmds, want) || len(problems) != 0 {
 		t.Errorf("got %+v, problems %v", cmds, problems)
 	}
 }

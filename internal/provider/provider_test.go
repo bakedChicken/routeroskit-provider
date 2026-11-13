@@ -727,3 +727,89 @@ func TestTableBuiltIn(t *testing.T) {
 		t.Errorf("bad find: %v", err)
 	}
 }
+
+// TestItemUnset: a property listed in unset is unset after add when RouterOS gives it a default,
+// stays in state while the router prints none, and leaves state when the router prints one again.
+func TestItemUnset(t *testing.T) {
+	ctx := context.Background()
+	f, c := newFakeRouter(t)
+	f.lists["/ip/dhcp-client"] = nil
+	f.defaults = map[string]map[string]string{"/ip/dhcp-client": {"dhcp-options": "hostname,clientid"}}
+	r := &itemResource{spec: specByType(t, "ip_dhcp_client"), client: c}
+	cfg := config(r, "name", "c9", "interface", "ether1")
+	cfg["unset"] = stringSet([]string{"dhcp-options"})
+	it, priv, err := r.apply(ctx, cfg, itemPrivate{}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, printed := it["dhcp-options"]; printed {
+		t.Fatalf("dhcp-options not unset: %v", it)
+	}
+	st := r.state(cfg, it).Attributes()
+	if got := unsetOf(st); !slices.Equal(got, []string{"dhcp-options"}) || !st["dhcp_options"].IsNull() {
+		t.Errorf("state: unset %v, dhcp_options %v", got, st["dhcp_options"])
+	}
+	if got := unsetOf(r.readItem(st, priv, it).Attributes()); !slices.Equal(got, []string{"dhcp-options"}) {
+		t.Errorf("refresh: unset %v", got)
+	}
+	// Set outside rosform: the refreshed unset no longer lists it, so the plan unsets it again.
+	f.mu.Lock()
+	f.lists["/ip/dhcp-client"][0]["dhcp-options"] = "hostname"
+	f.mu.Unlock()
+	cur, _ := r.locate(ctx, st, priv)
+	read := r.readItem(st, priv, cur).Attributes()
+	if got := unsetOf(read); len(got) != 0 || read["dhcp_options"].(types.String).ValueString() != "hostname" {
+		t.Errorf("refresh after drift: unset %v, dhcp_options %v", got, read["dhcp_options"])
+	}
+	if _, _, err := r.apply(ctx, cfg, priv, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, printed := f.lists["/ip/dhcp-client"][0]["dhcp-options"]; printed {
+		t.Errorf("update did not unset dhcp-options: %v", f.lists["/ip/dhcp-client"][0])
+	}
+	if both := conflictingUnset(r.spec.Props, config(r, "name", "c9", "dhcp_options", "hostname")); len(both) != 0 {
+		t.Errorf("conflict without unset: %v", both)
+	}
+	cfg2 := config(r, "name", "c9", "dhcp_options", "hostname")
+	cfg2["unset"] = stringSet([]string{"dhcp-options"})
+	if both := conflictingUnset(r.spec.Props, cfg2); !slices.Equal(both, []string{"dhcp-options"}) {
+		t.Errorf("conflict: %v", both)
+	}
+	id, err := parseImportID(`{"name": "c9", "unset": ["dhcp-options"]}`)
+	if err != nil || !slices.Equal(id.Unset, []string{"dhcp-options"}) || id.Where["name"] != "c9" {
+		t.Errorf("import id: %+v %v", id, err)
+	}
+}
+
+// TestTableUnset: a rule's unset works like an item's, and a table import id names it by .id.
+func TestTableUnset(t *testing.T) {
+	ctx := context.Background()
+	f, c := newFakeRouter(t)
+	f.lists["/interface/wireguard/peers"] = nil
+	f.defaults = map[string]map[string]string{"/interface/wireguard/peers": {"client-listen-port": "13231"}}
+	spec := specByType(t, "interface_wireguard_peers")
+	r := &tableResource{spec: spec, client: c}
+	peer := rule(spec, "interface", "wg1", "public_key", "k1", "allowed_address", "10.6.0.2/32")
+	peer["unset"] = stringSet([]string{"client-listen-port"})
+	cfg := []values{peer}
+	plan := r.plannedRules(cfg, nil)
+	if !plan[0]["client_listen_port"].IsNull() {
+		t.Errorf("planned client_listen_port: %v", plan[0]["client_listen_port"])
+	}
+	state, priv, err := r.apply(ctx, cfg, plan, nil, tablePrivate{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := slices.Clone(f.lists["/interface/wireguard/peers"])
+	if _, printed := items[0]["client-listen-port"]; printed {
+		t.Fatalf("client-listen-port not unset: %v", items[0])
+	}
+	read, _ := r.readRules(items, state, priv)
+	if !sameRules(read, state) || !sameRules(r.plannedRules(cfg, read), read) {
+		t.Errorf("refresh: %v", read)
+	}
+	got, _ := r.readRules(items, nil, tablePrivate{Hints: map[string]ruleHint{items[0].ID(): {Unset: []string{"client-listen-port"}}}})
+	if len(got) != 1 || !slices.Equal(unsetOf(got[0]), []string{"client-listen-port"}) || !sameRules(r.plannedRules(cfg, got), got) {
+		t.Errorf("import with hints: %v", got)
+	}
+}
