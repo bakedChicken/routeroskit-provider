@@ -1,0 +1,33 @@
+#+title: Changelog
+
+Versions follow semantic versioning; until 1.0 a minor version may change resources and options in
+ways that need a configuration change. Each release lists what such a change needs.
+
+* 0.1.0 (unreleased)
+The first release. RouterOS 7.25.
+
+** Provider (=bakedchicken/rosform=)
+- 342 resources generated at start-up from the embedded RouterOS 7.25 schema: singletons, named
+  lists, lists without names, fixed menus, and ordered menus as one table resource with =rules=.
+- Items are found by name, by key, by the values they were created with, or by =find= for built-in
+  items; never by RouterOS's =.id=, so plans stay empty across reboots.
+- Ordered tables reconcile in place: rules match by content, then comment; reordering moves items.
+- =unset= for properties without a value (an export's =!name=), on resources and table rules.
+- Integers, enums and bools are checked against the schema in =validate= and =plan=.
+- Import of every kind of resource, with JSON ids for items without names, =find= and =unset=.
+
+** Nix module
+- Options generated from the schema; bad values fail evaluation with the option path and type.
+- Renders a RouterOS script (=rsc=), a desired-state document (=json=) and OpenTofu configuration
+  for the provider (=tofu=, =tofuJson=).
+- =rosform.raw= and =rosform.unset= escape hatches.
+
+** Tools
+- =rosform-import=: a live router as a Nix module and OpenTofu import blocks; the first plan only
+  imports.
+- =rosform-schema=: extracts a RouterOS version's schema over REST or SSH from =/console/inspect=.
+- =rosform-docs=: writes the resource reference (=docs/resources=) from the schema.
+
+** Release
+- =nix build .#release= writes the registry archives for linux and darwin, amd64 and arm64, with
+  =SHA256SUMS= and the manifest.
