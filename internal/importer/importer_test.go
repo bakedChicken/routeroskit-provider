@@ -14,7 +14,7 @@ import (
 	"github.com/bakedChicken/rosform/internal/client"
 )
 
-var update = flag.Bool("update", false, "rewrite the golden files of r-dacha's import")
+var update = flag.Bool("update", false, "rewrite the golden files of home-router's import")
 
 // exportRouter serves what a router prints over REST for the items of an export: each add line
 // is an item with its arguments, each set [ find ... ] line sets a built-in item with the find
@@ -96,12 +96,12 @@ func exportRouter(t *testing.T, cmds []command) *client.Client {
 	return c
 }
 
-// TestImportRDacha imports r-dacha's whole export, hardware menus included (LTE, wifi radios,
+// TestImportHomeRouter imports home-router's whole export, hardware menus included (LTE, wifi radios,
 // the switch chip), from a router that prints its items, and compares the module and import
-// blocks with the committed module/tests/r-dacha.imported.nix and r-dacha.imports.tf.json, which
+// blocks with the committed module/tests/home-router.imported.nix and home-router.imports.tf.json, which
 // module/tests evaluates through the bridge.
-func TestImportRDacha(t *testing.T) {
-	export, err := os.ReadFile("../../module/tests/r-dacha.export.rsc")
+func TestImportHomeRouter(t *testing.T) {
+	export, err := os.ReadFile("../../module/tests/home-router.export.rsc")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestImportRDacha(t *testing.T) {
 		}
 	}
 	imports, _ := res.ImportsJSON()
-	const nixFile, importsFile = "../../module/tests/r-dacha.imported.nix", "../../module/tests/r-dacha.imports.tf.json"
+	const nixFile, importsFile = "../../module/tests/home-router.imported.nix", "../../module/tests/home-router.imports.tf.json"
 	if *update {
 		if err := os.WriteFile(nixFile, []byte(res.Nix), 0o644); err != nil {
 			t.Fatal(err)

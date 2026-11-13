@@ -5,7 +5,7 @@
   {
    "path": "/app",
    "nodeType": "dir",
-   "source": "r-dacha",
+   "source": "home-router",
    "kind": "list",
    "commands": [
     "add",
@@ -412,7 +412,7 @@
   {
    "path": "/app/network",
    "nodeType": "dir",
-   "source": "r-dacha",
+   "source": "home-router",
    "kind": "none",
    "commands": [
     "find",
@@ -514,7 +514,7 @@
   {
    "path": "/app/settings",
    "nodeType": "dir",
-   "source": "r-dacha",
+   "source": "home-router",
    "kind": "singleton",
    "commands": [
     "edit",
@@ -2138,7 +2138,7 @@
   {
    "path": "/container",
    "nodeType": "dir",
-   "source": "r-dacha",
+   "source": "home-router",
    "kind": "list",
    "commands": [
     "add",
@@ -3082,7 +3082,7 @@
   {
    "path": "/container/config",
    "nodeType": "dir",
-   "source": "r-dacha",
+   "source": "home-router",
    "kind": "singleton",
    "commands": [
     "edit",
@@ -3212,7 +3212,7 @@
   {
    "path": "/container/envs",
    "nodeType": "dir",
-   "source": "r-dacha",
+   "source": "home-router",
    "kind": "list",
    "commands": [
     "add",
@@ -3300,7 +3300,7 @@
   {
    "path": "/container/layers",
    "nodeType": "dir",
-   "source": "r-dacha",
+   "source": "home-router",
    "kind": "none",
    "commands": [
     "find",
@@ -3361,7 +3361,7 @@
   {
    "path": "/container/log",
    "nodeType": "dir",
-   "source": "r-dacha",
+   "source": "home-router",
    "kind": "none",
    "commands": [
     "find",
@@ -3406,7 +3406,7 @@
   {
    "path": "/container/mounts",
    "nodeType": "dir",
-   "source": "r-dacha",
+   "source": "home-router",
    "kind": "list",
    "commands": [
     "add",
@@ -4781,7 +4781,7 @@
     },
     {
      "name": "url",
-     "source": "r-dacha",
+     "source": "home-router",
      "in": [
       "get"
      ],
@@ -13067,7 +13067,7 @@
     },
     {
      "name": "bandwidth",
-     "source": "r-dacha",
+     "source": "home-router",
      "in": [
       "get",
       "set"
@@ -13757,7 +13757,7 @@
     },
     {
      "name": "switch",
-     "source": "r-dacha",
+     "source": "home-router",
      "in": [
       "get"
      ],
@@ -14466,7 +14466,7 @@
   {
    "path": "/interface/ethernet/switch",
    "nodeType": "dir",
-   "source": "r-dacha",
+   "source": "home-router",
    "kind": "fixed",
    "commands": [
     "edit",
@@ -15604,7 +15604,7 @@
   {
    "path": "/interface/ethernet/switch/host",
    "nodeType": "dir",
-   "source": "r-dacha",
+   "source": "home-router",
    "kind": "list",
    "commands": [
     "add",
@@ -15779,7 +15779,7 @@
   {
    "path": "/interface/ethernet/switch/port",
    "nodeType": "dir",
-   "source": "r-dacha",
+   "source": "home-router",
    "kind": "fixed",
    "commands": [
     "edit",
@@ -16868,7 +16868,7 @@
   {
    "path": "/interface/ethernet/switch/port-isolation",
    "nodeType": "dir",
-   "source": "r-dacha",
+   "source": "home-router",
    "kind": "fixed",
    "commands": [
     "edit",
@@ -16938,7 +16938,7 @@
   {
    "path": "/interface/ethernet/switch/rule",
    "nodeType": "dir",
-   "source": "r-dacha",
+   "source": "home-router",
    "kind": "list",
    "ordered": true,
    "commands": [
@@ -17455,7 +17455,7 @@
   {
    "path": "/interface/ethernet/switch/vlan",
    "nodeType": "dir",
-   "source": "r-dacha",
+   "source": "home-router",
    "kind": "list",
    "commands": [
     "add",
@@ -24787,7 +24787,7 @@
   {
    "path": "/interface/veth",
    "nodeType": "dir",
-   "source": "r-dacha",
+   "source": "home-router",
    "kind": "list",
    "commands": [
     "add",
@@ -36744,7 +36744,7 @@
    "properties": [
     {
      "name": "back-to-home-vpn",
-     "source": "r-dacha",
+     "source": "home-router",
      "in": [
       "get",
       "set"
@@ -36825,7 +36825,7 @@
     },
     {
      "name": "vpn-dns-name",
-     "source": "r-dacha",
+     "source": "home-router",
      "in": [
       "get"
      ],
@@ -36834,7 +36834,7 @@
     },
     {
      "name": "vpn-interface",
-     "source": "r-dacha",
+     "source": "home-router",
      "in": [
       "get"
      ],
@@ -36843,7 +36843,7 @@
     },
     {
      "name": "vpn-peer-private-key",
-     "source": "r-dacha",
+     "source": "home-router",
      "in": [
       "get"
      ],
@@ -36852,7 +36852,7 @@
     },
     {
      "name": "vpn-peer-public-key",
-     "source": "r-dacha",
+     "source": "home-router",
      "in": [
       "get"
      ],
@@ -36861,7 +36861,7 @@
     },
     {
      "name": "vpn-port",
-     "source": "r-dacha",
+     "source": "home-router",
      "in": [
       "get"
      ],
@@ -36870,7 +36870,7 @@
     },
     {
      "name": "vpn-prefer-relay-code",
-     "source": "r-dacha",
+     "source": "home-router",
      "in": [
       "get",
       "set"
@@ -36882,7 +36882,7 @@
     },
     {
      "name": "vpn-private-key",
-     "source": "r-dacha",
+     "source": "home-router",
      "in": [
       "get"
      ],
@@ -36891,7 +36891,7 @@
     },
     {
      "name": "vpn-public-key",
-     "source": "r-dacha",
+     "source": "home-router",
      "in": [
       "get"
      ],
@@ -36900,7 +36900,7 @@
     },
     {
      "name": "vpn-relay-addresses",
-     "source": "r-dacha",
+     "source": "home-router",
      "in": [
       "get"
      ],
@@ -36909,7 +36909,7 @@
     },
     {
      "name": "vpn-relay-addresses-ipv6",
-     "source": "r-dacha",
+     "source": "home-router",
      "in": [
       "get"
      ],
@@ -36918,7 +36918,7 @@
     },
     {
      "name": "vpn-relay-ipv4-status",
-     "source": "r-dacha",
+     "source": "home-router",
      "in": [
       "get"
      ],
@@ -36927,7 +36927,7 @@
     },
     {
      "name": "vpn-relay-ipv6-status",
-     "source": "r-dacha",
+     "source": "home-router",
      "in": [
       "get"
      ],
@@ -36936,7 +36936,7 @@
     },
     {
      "name": "vpn-relay-regions",
-     "source": "r-dacha",
+     "source": "home-router",
      "in": [
       "get"
      ],
@@ -36945,7 +36945,7 @@
     },
     {
      "name": "vpn-relay-rtts",
-     "source": "r-dacha",
+     "source": "home-router",
      "in": [
       "get"
      ],
@@ -36954,7 +36954,7 @@
     },
     {
      "name": "vpn-status",
-     "source": "r-dacha",
+     "source": "home-router",
      "in": [
       "get"
      ],
@@ -36963,7 +36963,7 @@
     },
     {
      "name": "vpn-wireguard-client-config",
-     "source": "r-dacha",
+     "source": "home-router",
      "in": [
       "get"
      ],
@@ -36972,7 +36972,7 @@
     },
     {
      "name": "vpn-wireguard-client-config-qrcode",
-     "source": "r-dacha",
+     "source": "home-router",
      "in": [
       "get"
      ],
@@ -37016,7 +37016,7 @@
   {
    "path": "/ip/cloud/back-to-home-file",
    "nodeType": "dir",
-   "source": "r-dacha",
+   "source": "home-router",
    "kind": "list",
    "commands": [
     "add",
@@ -37166,7 +37166,7 @@
   {
    "path": "/ip/cloud/back-to-home-file/settings",
    "nodeType": "dir",
-   "source": "r-dacha",
+   "source": "home-router",
    "kind": "singleton",
    "commands": [
     "edit",
@@ -37274,7 +37274,7 @@
   {
    "path": "/ip/cloud/back-to-home-user",
    "nodeType": "dir",
-   "source": "r-dacha",
+   "source": "home-router",
    "kind": "list",
    "commands": [
     "add",
@@ -69012,7 +69012,7 @@
   {
    "path": "/partitions",
    "nodeType": "dir",
-   "source": "r-dacha",
+   "source": "home-router",
    "kind": "fixed",
    "commands": [
     "activate",
@@ -87322,7 +87322,7 @@
     "settings"
    ],
    "commandSources": {
-    "find": "r-dacha"
+    "find": "home-router"
    },
    "properties": [
     {
@@ -87351,7 +87351,7 @@
     },
     {
      "name": "about",
-     "source": "r-dacha",
+     "source": "home-router",
      "in": [
       "get"
      ],
@@ -87416,7 +87416,7 @@
     },
     {
      "name": "name",
-     "source": "r-dacha",
+     "source": "home-router",
      "in": [
       "get"
      ],
@@ -87469,7 +87469,7 @@
     },
     {
      "name": "type",
-     "source": "r-dacha",
+     "source": "home-router",
      "in": [
       "get"
      ],
@@ -87478,7 +87478,7 @@
     },
     {
      "name": "value",
-     "source": "r-dacha",
+     "source": "home-router",
      "in": [
       "get"
      ],
@@ -87570,7 +87570,7 @@
   {
    "path": "/system/health/settings",
    "nodeType": "dir",
-   "source": "r-dacha",
+   "source": "home-router",
    "kind": "singleton",
    "commands": [
     "detect-fans",
@@ -88242,8 +88242,8 @@
     "renew"
    ],
    "commandSources": {
-    "import": "r-dacha",
-    "output": "r-dacha"
+    "import": "home-router",
+    "output": "home-router"
    },
    "properties": [
     {
@@ -88256,7 +88256,7 @@
     },
     {
      "name": "expires-in",
-     "source": "r-dacha",
+     "source": "home-router",
      "in": [
       "get"
      ],
@@ -88265,7 +88265,7 @@
     },
     {
      "name": "features",
-     "source": "r-dacha",
+     "source": "home-router",
      "in": [
       "get"
      ],
@@ -88298,7 +88298,7 @@
     },
     {
      "name": "nlevel",
-     "source": "r-dacha",
+     "source": "home-router",
      "in": [
       "get"
      ],
@@ -88307,7 +88307,7 @@
     },
     {
      "name": "old-software-id",
-     "source": "r-dacha",
+     "source": "home-router",
      "in": [
       "get"
      ],
@@ -88316,7 +88316,7 @@
     },
     {
      "name": "software-id",
-     "source": "r-dacha",
+     "source": "home-router",
      "in": [
       "get"
      ],
@@ -90387,7 +90387,7 @@
   {
    "path": "/system/resource/irq/rps",
    "nodeType": "dir",
-   "source": "r-dacha",
+   "source": "home-router",
    "kind": "fixed",
    "commands": [
     "disable",
@@ -90430,7 +90430,7 @@
   {
    "path": "/system/routerboard",
    "nodeType": "dir",
-   "source": "r-dacha",
+   "source": "home-router",
    "kind": "none",
    "commands": [
     "export",
@@ -90523,7 +90523,7 @@
   {
    "path": "/system/routerboard/mode-button",
    "nodeType": "dir",
-   "source": "r-dacha",
+   "source": "home-router",
    "kind": "singleton",
    "commands": [
     "edit",
@@ -90569,7 +90569,7 @@
   {
    "path": "/system/routerboard/reset-button",
    "nodeType": "dir",
-   "source": "r-dacha",
+   "source": "home-router",
    "kind": "singleton",
    "commands": [
     "edit",
@@ -90615,7 +90615,7 @@
   {
    "path": "/system/routerboard/settings",
    "nodeType": "dir",
-   "source": "r-dacha",
+   "source": "home-router",
    "kind": "singleton",
    "commands": [
     "edit",
@@ -90895,7 +90895,7 @@
   {
    "path": "/system/routerboard/usb",
    "nodeType": "dir",
-   "source": "r-dacha",
+   "source": "home-router",
    "kind": "singleton",
    "commands": [
     "edit",
@@ -90953,7 +90953,7 @@
   {
    "path": "/system/routerboard/wps-button",
    "nodeType": "dir",
-   "source": "r-dacha",
+   "source": "home-router",
    "kind": "singleton",
    "commands": [
     "edit",
@@ -98615,7 +98615,7 @@
   {
    "path": "/zerotier",
    "nodeType": "dir",
-   "source": "r-dacha",
+   "source": "home-router",
    "kind": "list",
    "commands": [
     "add",
@@ -98855,7 +98855,7 @@
   {
    "path": "/zerotier/controller",
    "nodeType": "dir",
-   "source": "r-dacha",
+   "source": "home-router",
    "kind": "list",
    "commands": [
     "add",
@@ -99055,7 +99055,7 @@
   {
    "path": "/zerotier/controller/member",
    "nodeType": "dir",
-   "source": "r-dacha",
+   "source": "home-router",
    "kind": "list",
    "commands": [
     "add",
@@ -99197,7 +99197,7 @@
   {
    "path": "/zerotier/interface",
    "nodeType": "dir",
-   "source": "r-dacha",
+   "source": "home-router",
    "kind": "list",
    "commands": [
     "add",
@@ -99406,7 +99406,7 @@
   {
    "path": "/zerotier/peer",
    "nodeType": "dir",
-   "source": "r-dacha",
+   "source": "home-router",
    "kind": "none",
    "commands": [
     "find",
@@ -99478,7 +99478,7 @@
   {
    "path": "/zerotier/peer/hint",
    "nodeType": "dir",
-   "source": "r-dacha",
+   "source": "home-router",
    "kind": "list",
    "commands": [
     "add",

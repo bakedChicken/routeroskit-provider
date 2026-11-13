@@ -63,7 +63,7 @@ func (f *fakeRouter) inspect(request, path string) ([]map[string]string, error) 
 	return nil, fmt.Errorf("no such path %q", path)
 }
 
-// subset returns the part of the r-dacha recording below the given roots.
+// subset returns the part of the home-router recording below the given roots.
 func subset(t *testing.T, roots ...string) *Recording {
 	t.Helper()
 	full := NewRecording()
@@ -124,7 +124,7 @@ func schemaJSON(t *testing.T, rec *Recording) string {
 	return b.String()
 }
 
-// TestRESTRecordsLikeTheRecording walks a fake REST router that answers from the r-dacha
+// TestRESTRecordsLikeTheRecording walks a fake REST router that answers from the home-router
 // recording and checks the result builds to the same schema.
 func TestRESTRecordsLikeTheRecording(t *testing.T) {
 	want := subset(t, "ip,address", "ip,firewall", "system,identity", "routing,filter")

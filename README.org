@@ -31,9 +31,9 @@ image is fetched from =download.mikrotik.com= and runs on the free licence tier 
 | =nix/chr-test.nix=    | the harness: a function from a test script to a NixOS VM test with CHR      |
 | =nix/tests/chr.nix=   | M2 test: set =/system identity= over REST and read it back                  |
 | =nix/tests/provider.nix= | M3 test: OpenTofu with the provider against CHR                          |
-| =nix/tests/schema.nix= | M1 test: extract the schema from CHR over REST, compare with r-dacha's (=schema/README.org=) |
-| =nix/tests/coverage.nix= | M4 test: r-dacha's configuration on CHR, imported, rendered, planned empty (below) |
-| =nix/tests/r-dacha-chr.rsc= | r-dacha's export as far as CHR takes it (its header lists the changes) |
+| =nix/tests/schema.nix= | M1 test: extract the schema from CHR over REST, compare with home-router's (=schema/README.org=) |
+| =nix/tests/coverage.nix= | M4 test: home-router's configuration on CHR, imported, rendered, planned empty (below) |
+| =nix/tests/home-router-chr.rsc= | home-router's export as far as CHR takes it (its header lists the changes) |
 
 ** How CHR is provisioned
 CHR is not a NixOS machine. The test script starts it with the driver's =create_machine=: QEMU boots the
@@ -290,15 +290,15 @@ line it could not use. =-export file.rsc= reads a saved terse
 export instead of exporting on the router. Items RouterOS adds and drops by itself are left out
 (CHR's =/system/keymat-provider default= exists after the first boot only).
 
-=internal/importer='s =TestImportRDacha= imports r-dacha's whole export, LTE, wifi radios and the
+=internal/importer='s =TestImportHomeRouter= imports home-router's whole export, LTE, wifi radios and the
 switch chip included, from a fake router that prints its items; the result is committed as
-=module/tests/r-dacha.imported.nix= and =r-dacha.imports.tf.json=, and the module's tests check
+=module/tests/home-router.imported.nix= and =home-router.imports.tf.json=, and the module's tests check
 that the bridge makes exactly the resources those import blocks adopt.
 
 ** The coverage test
 =nix/tests/coverage.nix= (=checks.x86_64-linux.coverage=) is M4's done-when. CHR runs with six
-ports (ether1 to ether5 like r-dacha, ether6 on the test network) and imports
-=nix/tests/r-dacha-chr.rsc=: r-dacha's export without the hardware CHR lacks (=/interface lte=,
+ports (ether1 to ether5 like home-router, ether6 on the test network) and imports
+=nix/tests/home-router-chr.rsc=: home-router's export without the hardware CHR lacks (=/interface lte=,
 =/interface lte apn=, the wifi radios, =/interface ethernet switch=) and what refers to it. Then
 1. =rosform-import= writes =router.nix= and =imports.tf.json= on the client (CHR exports the
    WireGuard peer with =!client-listen-port=, imported as =rosform.unset=);
@@ -310,7 +310,7 @@ ports (ether1 to ether5 like r-dacha, ether6 on the test network) and imports
    new values, and the plan is empty;
 4. CHR reboots (the harness starts it with =allow_reboot=); the plan is still empty.
 
-The hardware menus left out on CHR are covered without a router: =TestImportRDacha= imports them
+The hardware menus left out on CHR are covered without a router: =TestImportHomeRouter= imports them
 from the fake router, and the module's tests render them through the bridge.
 
 * Layout

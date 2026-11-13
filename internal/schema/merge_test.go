@@ -16,7 +16,7 @@ func TestMergeAddsMenusOnlyExtraHas(t *testing.T) {
 		Menu{Path: "/interface", NodeType: "path", Kind: "none", Menus: []string{"bridge"}},
 		Menu{Path: "/interface/bridge", NodeType: "dir", Kind: "list", Properties: []Property{{Name: "mtu", Type: "unknown"}}},
 	)
-	extra := testSchema("r-dacha",
+	extra := testSchema("home-router",
 		Menu{Path: "/interface", NodeType: "path", Kind: "none", Menus: []string{"bridge", "wifi"}},
 		Menu{Path: "/interface/bridge", NodeType: "dir", Kind: "list", Properties: []Property{{Name: "mtu", Type: "int"}}},
 		Menu{Path: "/interface/wifi", NodeType: "dir", Kind: "list", Menus: []string{"channel"}},
@@ -27,7 +27,7 @@ func TestMergeAddsMenusOnlyExtraHas(t *testing.T) {
 	for _, m := range got.Menus {
 		paths = append(paths, m.Path+"="+m.Source)
 	}
-	if want := "/interface=chr /interface/bridge=chr /interface/wifi=r-dacha /interface/wifi/channel=r-dacha"; strings.Join(paths, " ") != want {
+	if want := "/interface=chr /interface/bridge=chr /interface/wifi=home-router /interface/wifi/channel=home-router"; strings.Join(paths, " ") != want {
 		t.Fatalf("menus %q, want %q", strings.Join(paths, " "), want)
 	}
 	if m, _ := got.Menu("/interface"); strings.Join(m.Menus, ",") != "bridge,wifi" {
@@ -48,7 +48,7 @@ func TestCompare(t *testing.T) {
 			{Name: "interface", In: []string{"add", "get", "set"}, Type: "unknown"},
 		}},
 	)
-	ref := testSchema("r-dacha",
+	ref := testSchema("home-router",
 		Menu{Path: "/ip/address", Commands: []string{"add", "remove", "set"}, Properties: []Property{
 			{Name: "address", In: []string{"add", "get", "set"}, Type: "ipv4-prefix", Suggestions: []string{"x"}},
 			{Name: "interface", In: []string{"add", "set"}, Type: "enum", Values: []string{"ether1"}},

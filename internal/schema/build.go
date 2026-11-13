@@ -23,7 +23,7 @@ type Schema struct {
 type Menu struct {
 	Path     string `json:"path"`     // /ip/address
 	NodeType string `json:"nodeType"` // dir or path
-	// Source names the router the menu was recorded on, such as "chr" or "r-dacha": a schema
+	// Source names the router the menu was recorded on, such as "chr" or "home-router": a schema
 	// merged from several recordings (see Merge) says where each menu came from.
 	Source string `json:"source,omitempty"`
 	// Kind is "list" (add and remove), "singleton" (set without numbers), "fixed" (set with

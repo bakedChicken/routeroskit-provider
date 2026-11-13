@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	recordingDir    = "testdata/r-dacha-7.25"
+	recordingDir    = "testdata/home-router-7.25"
 	chrRecording    = "testdata/chr-7.25/recording.txt"
 	committedSchema = "../../schema/routeros-7.25.json"
 )
@@ -27,7 +27,7 @@ var (
 	chrErr    error
 )
 
-// recorded builds the 7.25 schema from the r-dacha recordings, once per test binary.
+// recorded builds the 7.25 schema from the home-router recordings, once per test binary.
 func recorded(t *testing.T) *Schema {
 	t.Helper()
 	recordedOnce.Do(func() {
@@ -58,7 +58,7 @@ func recorded(t *testing.T) *Schema {
 			}
 		}
 		recordedSchema = Build(version, rec)
-		recordedSchema.SetSource("r-dacha")
+		recordedSchema.SetSource("home-router")
 	})
 	if recordedErr != nil {
 		t.Fatal(recordedErr)
@@ -89,7 +89,7 @@ func chr(t *testing.T) *Schema {
 }
 
 // committed is the schema schema/routeros-7.25.json holds: CHR's, with the menus of packages
-// CHR does not run taken from r-dacha.
+// CHR does not run taken from home-router.
 func committed(t *testing.T) *Schema {
 	t.Helper()
 	return Merge(chr(t), recorded(t))
@@ -116,29 +116,29 @@ func TestCommittedSchemaIsReproducible(t *testing.T) {
 	}
 }
 
-// TestCommittedSchemaMarksRDachaParts checks that everything r-dacha has and CHR lacks (menus,
+// TestCommittedSchemaMarksHomeRouterParts checks that everything home-router has and CHR lacks (menus,
 // commands and properties of packages and hardware a CHR does not have) is in the committed
-// schema, marked as taken from r-dacha, and that nothing else is so marked. It logs the
+// schema, marked as taken from home-router, and that nothing else is so marked. It logs the
 // differences.
-func TestCommittedSchemaMarksRDachaParts(t *testing.T) {
+func TestCommittedSchemaMarksHomeRouterParts(t *testing.T) {
 	s := committed(t)
-	fromRDacha := map[string]bool{}
+	fromHomeRouter := map[string]bool{}
 	for _, d := range Compare(chr(t), recorded(t)) {
 		t.Log(d)
 		if !d.Missing() {
 			continue
 		}
-		fromRDacha[d.Path+" "+d.What+" "+d.Name] = true
+		fromHomeRouter[d.Path+" "+d.What+" "+d.Name] = true
 		m, ok := s.Menu(d.Path)
 		switch {
 		case !ok:
 			t.Errorf("%s: not in the committed schema", d)
-		case d.What == "menu" && m.Source != "r-dacha",
-			d.What == "command" && m.CommandSources[d.Name] != "r-dacha":
-			t.Errorf("%s: not marked as from r-dacha", d)
+		case d.What == "menu" && m.Source != "home-router",
+			d.What == "command" && m.CommandSources[d.Name] != "home-router":
+			t.Errorf("%s: not marked as from home-router", d)
 		case d.What == "property":
-			if p, ok := m.Property(d.Name); !ok || p.Source != "r-dacha" {
-				t.Errorf("%s: not marked as from r-dacha", d)
+			if p, ok := m.Property(d.Name); !ok || p.Source != "home-router" {
+				t.Errorf("%s: not marked as from home-router", d)
 			}
 		}
 	}
@@ -146,30 +146,30 @@ func TestCommittedSchemaMarksRDachaParts(t *testing.T) {
 	for _, m := range s.Menus {
 		if m.Source != "chr" {
 			marked++
-			if !fromRDacha[m.Path+" menu "] {
+			if !fromHomeRouter[m.Path+" menu "] {
 				t.Errorf("%s: source %q, but CHR has it", m.Path, m.Source)
 			}
 			continue
 		}
 		for c, src := range m.CommandSources {
 			marked++
-			if src != "r-dacha" || !fromRDacha[m.Path+" command "+c] {
+			if src != "home-router" || !fromHomeRouter[m.Path+" command "+c] {
 				t.Errorf("%s: command %s source %q", m.Path, c, src)
 			}
 		}
 		for _, p := range m.Properties {
 			if p.Source != "" {
 				marked++
-				if p.Source != "r-dacha" || !fromRDacha[m.Path+" property "+p.Name] {
+				if p.Source != "home-router" || !fromHomeRouter[m.Path+" property "+p.Name] {
 					t.Errorf("%s: property %s source %q", m.Path, p.Name, p.Source)
 				}
 			}
 		}
 	}
-	if marked != len(fromRDacha) {
-		t.Errorf("%d parts marked as from r-dacha, want %d", marked, len(fromRDacha))
+	if marked != len(fromHomeRouter) {
+		t.Errorf("%d parts marked as from home-router, want %d", marked, len(fromHomeRouter))
 	}
-	t.Logf("%d menus, commands and properties are taken from r-dacha", marked)
+	t.Logf("%d menus, commands and properties are taken from home-router", marked)
 }
 
 // exportCommand is one command of an export: /path cmd key=value...
@@ -315,11 +315,11 @@ func coverageGaps(s *Schema, cmds []exportCommand) []string {
 	return gaps
 }
 
-// TestSchemaCoversRDacha checks that every menu, command and property r-dacha's export uses is in
+// TestSchemaCoversHomeRouter checks that every menu, command and property home-router's export uses is in
 // the committed schema.
-func TestSchemaCoversRDacha(t *testing.T) {
+func TestSchemaCoversHomeRouter(t *testing.T) {
 	s := committed(t)
-	cmds := parseExport(t, "testdata/r-dacha.rsc")
+	cmds := parseExport(t, "testdata/home-router.rsc")
 	if len(cmds) < 100 {
 		t.Fatalf("parsed only %d commands from the export", len(cmds))
 	}
@@ -330,7 +330,7 @@ func TestSchemaCoversRDacha(t *testing.T) {
 	for _, c := range cmds {
 		menus[c.path] = true
 	}
-	t.Logf("%d commands over %d menus of r-dacha are covered", len(cmds), len(menus))
+	t.Logf("%d commands over %d menus of home-router are covered", len(cmds), len(menus))
 }
 
 func TestCoverageGapsReportsMissing(t *testing.T) {

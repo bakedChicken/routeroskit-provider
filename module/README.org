@@ -132,7 +132,7 @@ Deterministic RouterOS commands, one per line, after a =# rosform: RouterOS <ver
 #+end_src
 
 - Menus come in the order RouterOS 7.25 writes them in =/export= (=order.nix=, taken from
-  r-dacha's export, with =/interface/ethernet= before =/interface/bridge=); unlisted menus follow,
+  home-router's export, with =/interface/ethernet= before =/interface/bridge=); unlisted menus follow,
   sorted by path.
 - In a menu: =set= commands (find and fixed entries) by key, then =add= commands. Adds of a named
   menu that name one another come after the entry they name (=interface list add include=LAN= after
@@ -224,16 +224,16 @@ pkgs.writeText "main.tf.json" router.tofuJson
 
 | Test                                 | Checks                                                                    |
 |--------------------------------------+---------------------------------------------------------------------------|
-| =testRDachaMatchesExport=            | =tests/r-dacha.nix= renders the commands of =tests/r-dacha.export.rsc=, compared as canonical commands (=tests/rsc.nix=: order, quoting, =set name= vs =[ find name= ]= and =.role= normalised) |
-| =testRDachaKeepsRuleOrder=           | ordered menus keep the export's order                                     |
-| =testRDacha{Script,Document}IsGolden= | rendering equals the committed =tests/r-dacha.rsc= and =tests/r-dacha.json= |
+| =testHomeRouterMatchesExport=            | =tests/home-router.nix= renders the commands of =tests/home-router.export.rsc=, compared as canonical commands (=tests/rsc.nix=: order, quoting, =set name= vs =[ find name= ]= and =.role= normalised) |
+| =testHomeRouterKeepsRuleOrder=           | ordered menus keep the export's order                                     |
+| =testHomeRouter{Script,Document}IsGolden= | rendering equals the committed =tests/home-router.rsc= and =tests/home-router.json= |
 | =testDeterministic*=                 | the module order does not change the output                               |
 | =testIdentity*=, =testAddsAfter...=, =testQuoting=, =testRawValue=, =testGoodValues= | identities, ordering, quoting, accepted values |
 | =testBad*=, =testUnknown*=, =testInt*=, ... | bad values fail evaluation; nix-unit matches the error message      |
 | =testIdentityFixedByKey=, =testFindInOrderedMenu=, =testUnset= | a fixed menu keyed by =interface=, the IPsec policy template in an ordered menu, =rosform.unset= in script, document and bridge |
 | =testBridge*=                        | the OpenTofu configuration: provider block, resource and attribute names, find, rules |
 
-=tests/r-dacha.export.rsc= is r-dacha's export, anonymised and with secrets fixture-data-removed.invalid; the model takes
+=tests/home-router.export.rsc= is home-router's export, anonymised and with secrets fixture-data-removed.invalid; the model takes
 the secrets as options (=secrets.*=) whose defaults are the placeholders. After a deliberate change to
 rendering, rewrite the golden files from =evalRouter='s =rsc= and =json= (the JSON pretty-printed).
 
@@ -242,7 +242,7 @@ nix-unit --expr 'import ./module/tests { lib = import <nixpkgs/lib>; }'
 nix build --impure --expr '(import ./module { pkgs = import <nixpkgs> {}; }).check'   # no nix-unit; messages not matched
 #+end_src
 
-=tests/chr.nix= is a NixOS VM test on the M2 harness: =tests/chr-model.nix= (r-dacha's menus a
+=tests/chr.nix= is a NixOS VM test on the M2 harness: =tests/chr-model.nix= (home-router's menus a
 factory CHR has, on its one port) renders a script, CHR fetches it from the client and imports it, and
 every entry of the document is then found on the router by its identity, with its values.
 #+begin_src sh
@@ -250,7 +250,7 @@ nix build --impure --expr 'let pkgs = import <nixpkgs> {system = "x86_64-linux";
   import ./module/tests/chr.nix { inherit pkgs; chrImage = pkgs.callPackage ./nix/chr-image.nix {}; }'
 #+end_src
 
-Evaluating r-dacha's model and rendering both outputs takes about 0.15 s of CPU (0.7 M thunks)
+Evaluating home-router's model and rendering both outputs takes about 0.15 s of CPU (0.7 M thunks)
 on an M-series Mac; the whole nix-unit suite about 1 s.
 
 * Limits

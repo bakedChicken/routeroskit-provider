@@ -14,7 +14,7 @@ func (s *Schema) SetSource(source string) {
 }
 
 // Merge returns base completed from extra, a schema of another router of the same version (such
-// as r-dacha's next to a clean CHR's):
+// as home-router's next to a clean CHR's):
 //   - menus only extra has (packages or hardware base lacks: containers, the switch chip) are
 //     added with their Source and listed among the child menus of their parent;
 //   - in menus both have, commands and properties only extra has are added, marked with extra's

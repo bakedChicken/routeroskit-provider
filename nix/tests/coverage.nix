@@ -1,5 +1,5 @@
-# M4: full coverage of r-dacha's configuration. CHR (six ports: ether1-ether5 like r-dacha, ether6 on
-# the test network) takes r-dacha's export as far as CHR can (nix/tests/r-dacha-chr.rsc); then
+# M4: full coverage of home-router's configuration. CHR (six ports: ether1-ether5 like home-router, ether6 on
+# the test network) takes home-router's export as far as CHR can (nix/tests/home-router-chr.rsc); then
 #   1. rosform-import writes the router as a module and import blocks,
 #   2. the module renders through the bridge to main.tf.json, and tofu plans only imports, then
 #      nothing after the apply that imports,
@@ -59,7 +59,7 @@ in
       import base64
       import re
 
-      fixture = open("${./r-dacha-chr.rsc}").read()
+      fixture = open("${./home-router-chr.rsc}").read()
 
 
       def sh(command):
@@ -100,9 +100,9 @@ in
           return [i for i in chr_rest("GET", menu) if i.get("dynamic") != "true"]
 
 
-      with subtest("CHR takes r-dacha's configuration"):
-          chr_rest("PUT", "file", {"name": "r-dacha.rsc", "contents": fixture})
-          chr_rest("POST", "import", {"file-name": "r-dacha.rsc"})
+      with subtest("CHR takes home-router's configuration"):
+          chr_rest("PUT", "file", {"name": "home-router.rsc", "contents": fixture})
+          chr_rest("POST", "import", {"file-name": "home-router.rsc"})
           t.assertEqual(chr_rest("GET", "system/identity")["name"], "MikroTik")
           t.assertEqual(len(static("ip/firewall/filter")), 14)
 

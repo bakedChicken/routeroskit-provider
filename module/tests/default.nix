@@ -11,9 +11,9 @@
       inherit schema modules;
     };
 
-  dacha = eval [./r-dacha.nix];
-  reference = rsc.parse (builtins.readFile ./r-dacha.export.rsc);
-  rendered = rsc.parse dacha.rsc;
+  home = eval [./home-router.nix];
+  reference = rsc.parse (builtins.readFile ./home-router.export.rsc);
+  rendered = rsc.parse home.rsc;
   orderedPaths = map (m: m.path) (builtins.filter (m: m.ordered or false) schema.menus);
 
   # Rendering a configuration with one bad definition must fail.
@@ -23,7 +23,7 @@
   };
   failsWith = msg: config: fails config // {expectedError.msg = msg;};
 
-  # Definitions for the determinism test: one more module next to r-dacha's.
+  # Definitions for the determinism test: one more module next to home-router's.
   extra = {
     ip.address.lab = {
       address = "192.0.2.1/24";
@@ -36,44 +36,44 @@
     system.note.note = "managed by rosform";
   };
 in {
-  # (a) r-dacha's model renders the commands of r-dacha's export.
-  testRDachaMatchesExport = {
+  # (a) home-router's model renders the commands of home-router's export.
+  testHomeRouterMatchesExport = {
     expr = rsc.diff reference rendered;
     expected = {
       missing = [];
       extra = [];
     };
   };
-  testRDachaKeepsRuleOrder = {
+  testHomeRouterKeepsRuleOrder = {
     expr = rsc.sequences orderedPaths rendered;
     expected = rsc.sequences orderedPaths reference;
   };
-  testRDachaScriptIsGolden = {
-    expr = dacha.rsc;
-    expected = builtins.readFile ./r-dacha.rsc;
+  testHomeRouterScriptIsGolden = {
+    expr = home.rsc;
+    expected = builtins.readFile ./home-router.rsc;
   };
-  testRDachaDocumentIsGolden = {
-    expr = dacha.desired;
-    expected = builtins.fromJSON (builtins.readFile ./r-dacha.json);
+  testHomeRouterDocumentIsGolden = {
+    expr = home.desired;
+    expected = builtins.fromJSON (builtins.readFile ./home-router.json);
   };
   testJsonIsTheDocument = {
-    expr = builtins.fromJSON dacha.json;
-    expected = dacha.desired;
+    expr = builtins.fromJSON home.json;
+    expected = home.desired;
   };
 
   # (c) Rendering does not depend on the order of modules and definitions.
   testDeterministicScript = {
-    expr = (eval [./r-dacha.nix extra]).rsc;
-    expected = (eval [extra ./r-dacha.nix]).rsc;
+    expr = (eval [./home-router.nix extra]).rsc;
+    expected = (eval [extra ./home-router.nix]).rsc;
   };
   testDeterministicDocument = {
-    expr = (eval [./r-dacha.nix extra]).json;
-    expected = (eval [extra ./r-dacha.nix]).json;
+    expr = (eval [./home-router.nix extra]).json;
+    expected = (eval [extra ./home-router.nix]).json;
   };
 
   # Identity: names for named menus, values for the others, positions for ordered menus.
   testIdentityByName = {
-    expr = (builtins.head (builtins.filter (m: m.path == "/interface/vlan") dacha.desired.menus)).entries;
+    expr = (builtins.head (builtins.filter (m: m.path == "/interface/vlan") home.desired.menus)).entries;
     expected = [
       {
         key = "vlan20";
@@ -641,13 +641,13 @@ in {
     expectedError.msg = "entry keys give the same resource name a_b";
   };
 
-  # rosform-import's module of r-dacha (internal/importer's TestImportRDacha) evaluates, and the
+  # rosform-import's module of home-router (internal/importer's TestImportHomeRouter) evaluates, and the
   # bridge makes exactly the resources its import blocks adopt.
-  testImportedRDachaMatchesImports = let
-    tofu = (eval [./r-dacha.imported.nix]).tofu;
+  testImportedHomeRouterMatchesImports = let
+    tofu = (eval [./home-router.imported.nix]).tofu;
     addresses = lib.concatLists (lib.mapAttrsToList (t: rs: map (n: "${t}.${n}") (builtins.attrNames rs)) tofu.resource);
   in {
     expr = lib.sort (a: b: a < b) addresses;
-    expected = lib.sort (a: b: a < b) (map (i: i.to) (builtins.fromJSON (builtins.readFile ./r-dacha.imports.tf.json)).import);
+    expected = lib.sort (a: b: a < b) (map (i: i.to) (builtins.fromJSON (builtins.readFile ./home-router.imports.tf.json)).import);
   };
 }

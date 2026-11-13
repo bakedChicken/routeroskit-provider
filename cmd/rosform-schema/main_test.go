@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	recordings   = "../../internal/schema/testdata/r-dacha-7.25"
+	recordings   = "../../internal/schema/testdata/home-router-7.25"
 	chrRecording = "../../internal/schema/testdata/chr-7.25/recording.txt"
 )
 
@@ -18,14 +18,14 @@ const (
 // committed schema.
 func TestBuildMatchesCommittedSchema(t *testing.T) {
 	dir := t.TempDir()
-	chr, rDacha, out := filepath.Join(dir, "chr.json"), filepath.Join(dir, "r-dacha.json"), filepath.Join(dir, "schema.json")
+	chr, homeRouter, out := filepath.Join(dir, "chr.json"), filepath.Join(dir, "home-router.json"), filepath.Join(dir, "schema.json")
 	for _, args := range [][]string{
 		{"build", "-source", "chr", "-version", "7.25", "-o", chr, chrRecording},
 		{
-			"build", "-source", "r-dacha", "-resource", recordings + "/system-resource.txt", "-o", rDacha,
+			"build", "-source", "home-router", "-resource", recordings + "/system-resource.txt", "-o", homeRouter,
 			recordings + "/interface.txt", recordings + "/ip.txt", recordings + "/other.txt",
 		},
-		{"merge", "-o", out, chr, rDacha},
+		{"merge", "-o", out, chr, homeRouter},
 	} {
 		if err := run(context.Background(), args, &bytes.Buffer{}); err != nil {
 			t.Fatalf("%q: %v", args, err)
@@ -84,16 +84,16 @@ func TestMergeAndDiff(t *testing.T) {
 	base := write("chr.json", `{"format":1,"routeros":"7.25","menus":[
 		{"path":"/interface","nodeType":"path","source":"chr","kind":"none","menus":["bridge"]},
 		{"path":"/interface/bridge","nodeType":"dir","source":"chr","kind":"list"}]}`)
-	ref := write("r-dacha.json", `{"format":1,"routeros":"7.25","menus":[
-		{"path":"/interface","nodeType":"path","source":"r-dacha","kind":"none","menus":["bridge","lte"]},
-		{"path":"/interface/bridge","nodeType":"dir","source":"r-dacha","kind":"list"},
-		{"path":"/interface/lte","nodeType":"dir","source":"r-dacha","kind":"fixed"}]}`)
+	ref := write("home-router.json", `{"format":1,"routeros":"7.25","menus":[
+		{"path":"/interface","nodeType":"path","source":"home-router","kind":"none","menus":["bridge","lte"]},
+		{"path":"/interface/bridge","nodeType":"dir","source":"home-router","kind":"list"},
+		{"path":"/interface/lte","nodeType":"dir","source":"home-router","kind":"fixed"}]}`)
 	merged := filepath.Join(dir, "merged.json")
 	if err := run(context.Background(), []string{"merge", "-o", merged, base, ref}, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(merged)
-	if !strings.Contains(string(b), `"path": "/interface/lte"`) || !strings.Contains(string(b), `"source": "r-dacha"`) {
+	if !strings.Contains(string(b), `"path": "/interface/lte"`) || !strings.Contains(string(b), `"source": "home-router"`) {
 		t.Fatalf("merged: %s", b)
 	}
 	var out bytes.Buffer

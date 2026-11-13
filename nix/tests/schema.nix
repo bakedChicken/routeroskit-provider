@@ -4,10 +4,10 @@
 # test copies to $out:
 #   chr-7.25.txt             the recording
 #   routeros-7.25-chr.json   the schema built from it, every menu with source chr
-#   diff-r-dacha.txt         what the schema built from r-dacha's recordings has and CHR lacks or
-#                            has otherwise ("!" missing, "~" missing but merged from r-dacha)
+#   diff-home-router.txt         what the schema built from home-router's recordings has and CHR lacks or
+#                            has otherwise ("!" missing, "~" missing but merged from home-router)
 # It fails when REST stops answering after the syntax requests tikoci/restraml skips, when CHR lacks
-# a menu, command or property r-dacha has that the committed schema does not take from r-dacha,
+# a menu, command or property home-router has that the committed schema does not take from home-router,
 # and when the extracted schema differs from the one the committed CHR recording builds to.
 {
   pkgs,
@@ -15,11 +15,11 @@
   rosformSchema,
 }: let
   testdata = ../../internal/schema/testdata;
-  rDacha = testdata + "/r-dacha-7.25";
-  # The schema r-dacha's recordings build to, each menu marked with source r-dacha.
-  rDachaSchema = pkgs.runCommand "routeros-7.25-r-dacha.json" {} ''
-    ${rosformSchema}/bin/rosform-schema build -source r-dacha -resource ${rDacha}/system-resource.txt \
-      -o $out ${rDacha}/interface.txt ${rDacha}/ip.txt ${rDacha}/other.txt
+  homeRouter = testdata + "/home-router-7.25";
+  # The schema home-router's recordings build to, each menu marked with source home-router.
+  homeRouterSchema = pkgs.runCommand "routeros-7.25-home-router.json" {} ''
+    ${rosformSchema}/bin/rosform-schema build -source home-router -resource ${homeRouter}/system-resource.txt \
+      -o $out ${homeRouter}/interface.txt ${homeRouter}/ip.txt ${homeRouter}/other.txt
   '';
   # The schema the committed CHR recording builds to.
   chrSchema = pkgs.runCommand "routeros-7.25-chr.json" {} ''
@@ -31,7 +31,7 @@ in
     name = "schema";
     client = {
       environment.systemPackages = [rosformSchema];
-      environment.etc."rosform/routeros-7.25-r-dacha.json".source = rDachaSchema;
+      environment.etc."rosform/routeros-7.25-home-router.json".source = homeRouterSchema;
       environment.etc."rosform/routeros-7.25-chr.json".source = chrSchema;
       environment.etc."rosform/routeros-7.25.json".source = ../../schema/routeros-7.25.json;
     };
@@ -65,16 +65,16 @@ in
           client.copy_from_machine("/tmp/chr-7.25.txt")
           client.copy_from_machine("/tmp/routeros-7.25-chr.json")
 
-      with subtest("CHR has every menu, command and property r-dacha has"):
+      with subtest("CHR has every menu, command and property home-router has"):
           status, out = client.execute(
               "rosform-schema diff -merged /etc/rosform/routeros-7.25.json"
-              " /tmp/routeros-7.25-chr.json /etc/rosform/routeros-7.25-r-dacha.json"
-              " > /tmp/diff-r-dacha.txt 2>&1")
-          client.copy_from_machine("/tmp/diff-r-dacha.txt")
-          report = client.succeed("cat /tmp/diff-r-dacha.txt").splitlines()
+              " /tmp/routeros-7.25-chr.json /etc/rosform/routeros-7.25-home-router.json"
+              " > /tmp/diff-home-router.txt 2>&1")
+          client.copy_from_machine("/tmp/diff-home-router.txt")
+          report = client.succeed("cat /tmp/diff-home-router.txt").splitlines()
           client.log(f"{sum(l.startswith('!') for l in report)} missing, {sum(l.startswith('~') for l in report)}"
-                     f" merged from r-dacha, {sum(l.startswith(' ') for l in report)} other differences")
-          t.assertEqual(status, 0, "CHR lacks what r-dacha has; see diff-r-dacha.txt")
+                     f" merged from home-router, {sum(l.startswith(' ') for l in report)} other differences")
+          t.assertEqual(status, 0, "CHR lacks what home-router has; see diff-home-router.txt")
 
       with subtest("the extracted schema is the one the committed CHR recording builds to"):
           client.succeed("cmp /tmp/routeros-7.25-chr.json /etc/rosform/routeros-7.25-chr.json")

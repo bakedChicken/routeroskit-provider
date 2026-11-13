@@ -71,10 +71,10 @@ func TestValueChecks(t *testing.T) {
 	}
 }
 
-// TestRDachaValuesPass: every value of r-dacha's model (module/tests/r-dacha.json, as the bridge
+// TestHomeRouterValuesPass: every value of home-router's model (module/tests/home-router.json, as the bridge
 // passes them to the provider) passes the provider's checks.
-func TestRDachaValuesPass(t *testing.T) {
-	b, err := os.ReadFile("../../module/tests/r-dacha.json")
+func TestHomeRouterValuesPass(t *testing.T) {
+	b, err := os.ReadFile("../../module/tests/home-router.json")
 	if err != nil {
 		t.Fatal(err)
 	}
