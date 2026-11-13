@@ -82,4 +82,5 @@ On an =x86_64-linux= machine =nix flake check= runs it with the other checks.
 | =internal/client=                | RouterOS REST client                                                |
 | =internal/provider=              | provider resources, generated from the schema                       |
 | =nix=                            | CHR image and the NixOS VM test harness                             |
+| =module=                         | Nix module from the schema, renders .rsc and JSON (its README.org)  |
 | =flake.nix=                      | package, dev shell, checks and formatter                            |

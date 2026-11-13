@@ -1,0 +1,349 @@
+# Tests of the rosform Nix module, in nix-unit's format: { testName = { expr; expected; } or
+# { expr; expectedError.msg; }; }. Run with nix-unit, or through ../default.nix's check, which
+# evaluates the same tests without nix-unit (error messages are then not matched).
+{lib}: let
+  rosform = import ../lib.nix {inherit lib;};
+  rsc = import ./rsc.nix {inherit lib;};
+  schemaFile = ../../schema/routeros-7.25.json;
+  schema = rosform.readSchema schemaFile;
+  eval = modules:
+    rosform.evalRouter {
+      inherit schema modules;
+    };
+
+  dacha = eval [./r-dacha.nix];
+  reference = rsc.parse (builtins.readFile ./r-dacha.export.rsc);
+  rendered = rsc.parse dacha.rsc;
+  orderedPaths = map (m: m.path) (builtins.filter (m: m.ordered or false) schema.menus);
+
+  # Rendering a configuration with one bad definition must fail.
+  fails = config: {
+    expr = (eval [config]).rsc;
+    expectedError.type = "ThrownError";
+  };
+  failsWith = msg: config: fails config // {expectedError.msg = msg;};
+
+  # Definitions for the determinism test: one more module next to r-dacha's.
+  extra = {
+    ip.address.lab = {
+      address = "192.0.2.1/24";
+      interface = "ether2";
+    };
+    interface.list.member."LAB:ether2" = {
+      interface = "ether2";
+      list = "LAN";
+    };
+    system.note.note = "managed by rosform";
+  };
+in {
+  # (a) r-dacha's model renders the commands of r-dacha's export.
+  testRDachaMatchesExport = {
+    expr = rsc.diff reference rendered;
+    expected = {
+      missing = [];
+      extra = [];
+    };
+  };
+  testRDachaKeepsRuleOrder = {
+    expr = rsc.sequences orderedPaths rendered;
+    expected = rsc.sequences orderedPaths reference;
+  };
+  testRDachaScriptIsGolden = {
+    expr = dacha.rsc;
+    expected = builtins.readFile ./r-dacha.rsc;
+  };
+  testRDachaDocumentIsGolden = {
+    expr = dacha.desired;
+    expected = builtins.fromJSON (builtins.readFile ./r-dacha.json);
+  };
+  testJsonIsTheDocument = {
+    expr = builtins.fromJSON dacha.json;
+    expected = dacha.desired;
+  };
+
+  # (c) Rendering does not depend on the order of modules and definitions.
+  testDeterministicScript = {
+    expr = (eval [./r-dacha.nix extra]).rsc;
+    expected = (eval [extra ./r-dacha.nix]).rsc;
+  };
+  testDeterministicDocument = {
+    expr = (eval [./r-dacha.nix extra]).json;
+    expected = (eval [extra ./r-dacha.nix]).json;
+  };
+
+  # Identity: names for named menus, a comment tag for the others, positions for ordered menus.
+  testIdentityByName = {
+    expr = (builtins.head (builtins.filter (m: m.path == "/interface/vlan") dacha.desired.menus)).entries;
+    expected = [
+      {
+        key = "vlan20";
+        identity = {
+          by = "name";
+          value = "vlan20";
+        };
+        create = true;
+        properties = {
+          name = "vlan20";
+          comment = "Primary Network";
+          interface = "bridge";
+          vlan-id = "20";
+        };
+      }
+      {
+        key = "vlan22";
+        identity = {
+          by = "name";
+          value = "vlan22";
+        };
+        create = true;
+        properties = {
+          name = "vlan22";
+          comment = "IoT Network";
+          interface = "bridge";
+          vlan-id = "22";
+        };
+      }
+    ];
+  };
+  testIdentityByComment = {
+    expr =
+      (eval [
+        {
+          ip.address.lan = {
+            address = "172.16.20.1/24";
+            interface = "vlan20";
+            comment = "Primary LAN";
+          };
+          ip.address.wan = {
+            address = "198.51.100.2/30";
+            interface = "ether1";
+          };
+        }
+      ])
+      .rsc;
+    expected = ''
+      # rosform: RouterOS 7.25
+      /ip address add address=172.16.20.1/24 comment="rosform:lan Primary LAN" interface=vlan20
+      /ip address add address=198.51.100.2/30 comment=rosform:wan interface=ether1
+    '';
+  };
+  testIdentityOfExistingItems = {
+    expr =
+      (eval [
+        {
+          interface.ethernet.ether1 = {
+            find.default-name = "ether1";
+            name = "wan";
+          };
+          ip.service.telnet.disabled = true;
+          ip.firewall.filter = [
+            {
+              chain = "input";
+              action = "accept";
+              protocol = "icmp";
+            }
+          ];
+        }
+      ])
+      .desired
+      .menus;
+    expected = [
+      {
+        path = "/ip/service";
+        kind = "fixed";
+        ordered = false;
+        entries = [
+          {
+            key = "telnet";
+            identity = {
+              by = "name";
+              value = "telnet";
+            };
+            create = false;
+            properties.disabled = "yes";
+          }
+        ];
+      }
+      {
+        path = "/interface/ethernet";
+        kind = "fixed";
+        ordered = false;
+        entries = [
+          {
+            key = "ether1";
+            identity = {
+              by = "find";
+              where.default-name = "ether1";
+            };
+            create = false;
+            properties.name = "wan";
+          }
+        ];
+      }
+      {
+        path = "/ip/firewall/filter";
+        kind = "list";
+        ordered = true;
+        entries = [
+          {
+            identity = {
+              by = "position";
+              value = 0;
+            };
+            create = true;
+            properties = {
+              action = "accept";
+              chain = "input";
+              protocol = "icmp";
+            };
+          }
+        ];
+      }
+    ];
+  };
+  testAddsAfterTheirReferences = {
+    expr =
+      (eval [
+        {
+          interface.list.A.include = "Z";
+          interface.list.Z = {};
+        }
+      ])
+      .rsc;
+    expected = ''
+      # rosform: RouterOS 7.25
+      /interface list add name=Z
+      /interface list add include=Z name=A
+    '';
+  };
+  testQuoting = {
+    expr =
+      (eval [
+        {
+          system.identity.name = "a \"b\" $c";
+          ip.dns.static = [
+            {
+              name = "x";
+              address = "192.0.2.1";
+              comment = "";
+            }
+          ];
+        }
+      ])
+      .rsc;
+    expected = ''
+      # rosform: RouterOS 7.25
+      /ip dns static add address=192.0.2.1 comment="" name=x
+      /system identity set name="a \"b\" \$c"
+    '';
+  };
+  testRawValue = {
+    expr =
+      (eval [
+        ({rosform, ...}: {
+          interface.lte.lte1 = {
+            find.default-name = "lte1";
+            band = rosform.raw "";
+          };
+        })
+      ])
+      .rsc;
+    expected = ''
+      # rosform: RouterOS 7.25
+      /interface lte set [ find default-name=lte1 ] band=""
+    '';
+  };
+  testGoodValues = {
+    expr =
+      (eval [
+        {
+          ip.firewall.filter = [
+            {
+              chain = "forward";
+              action = "drop";
+              dst-port = ["80" "443" "8000-8100"];
+              protocol = "!tcp";
+              src-address = "192.0.2.10/8";
+              dst-address = "192.0.2.1-192.0.2.9";
+              connection-state = ["established" "related"];
+            }
+          ];
+          ipv6.address.lo = {
+            address = "::ffff:192.0.2.1/128";
+            interface = "lo";
+          };
+          interface.bridge.br.admin-mac = "02:00:00:00:00:01";
+          ip.dhcp-server.d.lease-time = "1d02:00:00";
+        }
+      ])
+      .rsc;
+    expected = ''
+      # rosform: RouterOS 7.25
+      /interface bridge add admin-mac=02:00:00:00:00:01 name=br
+      /ip dhcp-server add lease-time=1d02:00:00 name=d
+      /ip firewall filter add action=drop chain=forward connection-state=established,related dst-address=192.0.2.1-192.0.2.9 dst-port=80,443,8000-8100 protocol=!tcp src-address=192.0.2.10/8
+      /ipv6 address add address=::ffff:192.0.2.1/128 comment=rosform:lo interface=lo
+    '';
+  };
+
+  # (b) Bad values fail evaluation with the option and the expected type in the message.
+  testBadIPv4 = failsWith "ip\\.address\\.lan\\.address.*is not of type.*RouterOS ipv4" {
+    ip.address.lan = {
+      address = "172.16.20.300/24";
+      interface = "vlan20";
+    };
+  };
+  testBadIPv4Prefix = fails {ip.address.lan.address = "172.16.20.1/33";};
+  testBadIPv6 = failsWith "is not of type.*RouterOS ipv6-prefix" {
+    ipv6.firewall.address-list.x = {
+      address = "fd71::1::2/64";
+      list = "l";
+    };
+  };
+  testBadMac = failsWith "admin-mac.*is not of type.*RouterOS mac" {interface.bridge.br.admin-mac = "02:00:00:00:00";};
+  testUnknownEnum = failsWith "action.*is not of type.*one of accept" {
+    ip.firewall.filter = [
+      {
+        chain = "input";
+        action = "dropp";
+      }
+    ];
+  };
+  testIntAboveRange = failsWith "vlan-id.*is not of type.*RouterOS int 1\\.\\.4094" {interface.vlan.v.vlan-id = 4095;};
+  testIntBelowRange = fails {interface.vlan.v.vlan-id = 0;};
+  testPortRangeOutOfRange = fails {ip.firewall.filter = [{dst-port = "80-70000";}];};
+  testBadDuration = failsWith "lease-time.*is not of type.*RouterOS duration" {ip.dhcp-server.d.lease-time = "ten minutes";};
+  testBoolIsNotString = fails {ip.dns.allow-remote-requests = "maybe";};
+  testListWhereOneValue = fails {interface.vlan.v.vlan-id = [10 20];};
+  testUnknownProperty = failsWith "option .*ip\\.address\\.lan\\.adress' does not exist" {ip.address.lan.adress = "192.0.2.1/24";};
+  testReadOnlyProperty = failsWith "running' does not exist" {interface.bridge.br.running = true;};
+  testCreateOnlyOnSet = failsWith "property .* cannot be given to set" {
+    user.ssh-keys.k = {
+      find.user = "admin";
+      key = "ssh-ed25519 AAAA";
+    };
+  };
+  testFindUnknownProperty = failsWith "find uses colour" {
+    interface.ethernet.e = {
+      find.colour = "red";
+      name = "x";
+    };
+  };
+  testDuplicateNames = failsWith "two entries have the name x" {
+    interface.list.a.name = "x";
+    interface.list.b.name = "x";
+  };
+  testCommentKeyWithSpace = failsWith "the key is the item's identity" {
+    ip.address."my lan" = {
+      address = "192.0.2.1/24";
+      interface = "ether1";
+    };
+  };
+  testFindInOrderedMenu = failsWith "find' does not exist" {
+    ip.firewall.filter = [{find.comment = "x";}];
+  };
+  testReferenceCycle = failsWith "refer to each other in a cycle" {
+    interface.list.a.include = "b";
+    interface.list.b.include = "a";
+  };
+}

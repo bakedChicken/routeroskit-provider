@@ -1,0 +1,213 @@
+#+title: rosform Nix module
+
+A Nix module system for RouterOS configuration. The options are generated at evaluation time from a
+schema file (=schema/README.org=); a configuration renders as a RouterOS script and as the
+desired-state document the provider reads.
+
+* Use
+#+begin_src nix
+let
+  rosform = (import ./module {inherit lib;}).lib;
+  router = rosform.evalRouter {
+    schema = ./schema/routeros-7.25.json;   # a path, or the schema already parsed
+    modules = [./router.nix];
+    specialArgs = {};                       # optional, passed to the modules
+  };
+in {
+  inherit (router) rsc json desired config options;
+}
+#+end_src
+
+| Attribute | Holds                                                      |
+|-----------+------------------------------------------------------------|
+| =rsc=     | the RouterOS script (string)                               |
+| =json=    | the desired-state document (string)                        |
+| =desired= | the same document as Nix data                              |
+| =config=  | the evaluated configuration                                |
+| =options= | the generated options                                      |
+
+Modules receive =rosform.raw= as a module argument (see /Values/). =rosform.readSchema= reads a
+schema file; =evalRouter= uses it for paths.
+
+* Options
+Every menu path is an attribute path: =/ip/firewall/filter= is =ip.firewall.filter=. Read-only
+properties are not options; every other property is an option that defaults to =null= (not set).
+
+| Menu kind (schema)  | Option                                    | Example                                                  |
+|---------------------+-------------------------------------------+----------------------------------------------------------|
+| =singleton=         | submodule of properties                   | =ip.dns.allow-remote-requests = true;=                   |
+| =list=              | attrs of entries, keys chosen by the user | =ip.address.lan = { address = "172.16.20.1/24"; interface = "vlan20"; };= |
+| =list=, =ordered=   | list of entries; the order is kept        | =ip.firewall.filter = [ { chain = "input"; action = "accept"; } ];= |
+| =fixed=             | attrs of entries keyed by the item's name | =ip.service.telnet.disabled = true;=                     |
+| =none=, =path=      | namespace for child menus                 | =ip.firewall=                                            |
+
+- Child menus sit under their parent: =interface.wifi.channel=, next to the wifi entries
+  =interface.wifi.<key>=. An entry key cannot be the name of a child menu (=interface.wifi.channel=
+  is always the menu).
+- Where the parent cannot hold a child — the parent is an ordered list, or a singleton with a
+  property of the child's name — the child is the parent's sibling ="<parent>/<child>"=:
+  =interface.bridge."port/mst-override"=, =system.ntp."client/servers"=.
+- Dotted properties keep their dots and need quotes: =interface.wifi.wifi1."configuration.mode" =
+  "ap";=, =routing.bgp.connection.bgp1."local.role" = "ibgp";=. (=.role= in an export is
+  =local.role=.)
+- An entry of a =list= or =fixed= menu may have =find=, an attrset of readable properties that
+  selects an item the router already has (a default or built-in one). That entry is set, never
+  added or removed: =interface.wifi.wifi1.find.default-name = "wifi1";=,
+  =ip.ipsec.profile.default.find.default = true;=. Ordered menus have no =find=.
+
+* Values
+A property takes a Nix bool (=yes=/=no=), int, string, or a list of these where the property takes
+several values (comma-joined). Every atom is checked against the schema type; a bad value fails
+evaluation with the option path and the expected type:
+
+#+begin_example
+error: A definition for option `interface.vlan.v.vlan-id' is not of type `null or (RouterOS int 1..4094)'.
+#+end_example
+
+| Schema type   | Accepts                                                                                   |
+|---------------+-------------------------------------------------------------------------------------------|
+| =bool=        | =true=, =false=, ="yes"=, ="no"=                                                          |
+| =enum=        | a member of =values=, or a member followed by =,= or =:= (=ipsec-policy = "out,none"=, =hop-limit = "equal:1"=) |
+| =int=         | an int in =min..max=; strings of comma-separated =n= or =n-m= in range                    |
+| =duration=    | =10s=, =1d2h=, =00:10:00=, =1d02:00:00=; ints                                             |
+| =ipv4=        | =A.B.C.D= with an optional =/len= (RouterOS reports host addresses with a prefix as ipv4) |
+| =ipv4-prefix= | =A.B.C.D/len=                                                                             |
+| =ipv4-range=  | =A.B.C.D=, =A.B.C.D-A.B.C.D=, =A.B.C.D/len=, =A.B.C.D/A.B.C.D=                            |
+| =ipv6=, =ipv6-prefix= | an IPv6 address (one =::=, groups of 1-4 hex digits, an optional trailing IPv4) with an optional =/0..128= |
+| =mac=         | six hex octets separated by =:=, =-=, =.= or nothing                                      |
+| =union=       | any of its =types=                                                                        |
+| =string=, =unknown= | any string or int (=unknown= also bools)                                            |
+
+Besides the typed value every property accepts its =keywords=, the bare words of its syntax rows
+(=clamp-to-pmtu=, =disabled=, =none=) and, for typed properties, its completions (=protocol = "udp";=
+on the int-typed =protocol=). A negatable property takes a leading =!=. Address types also take
+host names where the syntax mentions =Hostname=, =DnsName= or =Name=.
+
+=rosform.raw "..."= is accepted by every property and rendered verbatim: the escape hatch for
+values the schema cannot describe, such as the empty list =band=""= on the int-typed LTE =band=.
+
+* Identity
+A later apply or diff finds each entry on the router by its /identity/:
+
+| Entry                                       | Identity  | Found by                                          |
+|---------------------------------------------+-----------+---------------------------------------------------|
+| singleton                                   | —         | the menu                                          |
+| entry with =find=                           | =find=    | the =find= properties; set only                   |
+| =fixed= entry without =find=                | =name=    | the item named like the key (=set telnet=); set only |
+| =list= entry, menu has a =name= property    | =name=    | =name=, which defaults to the key                 |
+| =list= entry, menu has no =name= property   | =comment= | the tag =rosform:<key>= that starts the comment   |
+| ordered =list= entry                        | =position=| its place among the non-dynamic items             |
+
+- The comment tag: an entry =ip.address.lan= with =comment = "Primary LAN";= is written with
+  =comment="rosform:lan Primary LAN"=, without a comment as =comment=rosform:lan=. The tag is the
+  first word of the comment; the user's comment follows after one space. Keys of these menus may
+  hold only letters, digits and =_.:/@+-=.
+- Two entries of a named menu with the same name fail evaluation.
+- Ordered menus (firewall rules, routing filters, DNS static entries, bridge ports, wireguard peers)
+  are reconciled as a whole table, in order, as M3 plans for the provider.
+
+* The script (=rsc=)
+Deterministic RouterOS commands, one per line, after a =# rosform: RouterOS <version>= header:
+
+#+begin_src
+/system identity set name=MikroTik
+/interface wifi set [ find default-name=wifi1 ] channel=5Ghz_AX name=WLAN20_Primary_5GHz
+/ip service set telnet disabled=yes
+/ip address add address=172.16.20.1/24 comment="rosform:lan Primary LAN" interface=vlan20
+/ip firewall filter add action=accept chain=input protocol=icmp
+#+end_src
+
+- Menus come in the order RouterOS 7.25 writes them in =/export= (=order.nix=, taken from
+  r-dacha's export, with =/interface/ethernet= before =/interface/bridge=); unlisted menus follow,
+  sorted by path.
+- In a menu: =set= commands (find and fixed entries) by key, then =add= commands. Adds of a named
+  menu that name one another come after the entry they name (=interface list add include=LAN= after
+  =LAN=); otherwise by key. A cycle fails evaluation. Ordered menus keep the list order.
+- Arguments are sorted by name. A value is written bare when it holds only =A-Za-z0-9_.,:/!@+*%-=,
+  otherwise in double quotes with =\ " $ ?= and control characters escaped.
+- The script makes a router that has none of the added items match the configuration: a factory
+  CHR or a router after =/system reset-configuration no-defaults=yes=. It does not remove items or
+  update ones that exist; reconciling a configured router is the provider's job, through the
+  document below.
+
+* The desired-state document (=json=, format 1)
+#+begin_src json
+{"format": 1, "routeros": "7.25", "menus": [
+  {"path": "/system/identity", "kind": "singleton", "properties": {"name": "MikroTik"}},
+  {"path": "/ip/service", "kind": "fixed", "ordered": false, "entries": [
+    {"key": "telnet", "identity": {"by": "name", "value": "telnet"}, "create": false,
+     "properties": {"disabled": "yes"}}]},
+  {"path": "/interface/wifi", "kind": "list", "ordered": false, "entries": [
+    {"key": "wifi1", "identity": {"by": "find", "where": {"default-name": "wifi1"}}, "create": false,
+     "properties": {"name": "WLAN20_Primary_5GHz"}},
+    {"key": "guest", "identity": {"by": "name", "value": "guest"}, "create": true,
+     "properties": {"name": "guest", "master-interface": "WLAN20_Primary_5GHz"}}]},
+  {"path": "/ip/address", "kind": "list", "ordered": false, "entries": [
+    {"key": "lan", "identity": {"by": "comment", "value": "rosform:lan"}, "create": true,
+     "properties": {"address": "172.16.20.1/24", "comment": "rosform:lan Primary LAN", "interface": "vlan20"}}]},
+  {"path": "/ip/firewall/filter", "kind": "list", "ordered": true, "entries": [
+    {"identity": {"by": "position", "value": 0}, "create": true,
+     "properties": {"action": "accept", "chain": "input", "protocol": "icmp"}}]}]}
+#+end_src
+
+| Field                    | Meaning                                                                                    |
+|--------------------------+--------------------------------------------------------------------------------------------|
+| =format=                 | 1; a change that breaks readers raises it                                                  |
+| =routeros=               | the schema's RouterOS version                                                              |
+| =menus=                  | only menus with something set, in script order                                             |
+| =path=, =kind=           | as in the schema                                                                           |
+| =ordered=                | entries are one ordered table (not on singletons)                                          |
+| =properties=             | singleton values, or the values of one entry                                               |
+| =entries=                | in script order                                                                            |
+| =key=                    | the Nix attribute name (not on ordered entries)                                            |
+| =identity.by=            | =name= (=value=), =comment= (=value=, the tag the comment starts with), =find= (=where=), =position= (=value=, from 0) |
+| =create=                 | =true=: the entry is added when missing (and may be removed when gone from the document); =false=: the item exists already and is only set |
+
+Property values are strings exactly as the script passes them to RouterOS, before quoting: =yes=/=no=
+for bools, decimal ints, comma-joined lists, raw values verbatim. The comment of a comment-identity
+entry already carries its tag. Unset properties are absent; what an absent property means (leave
+alone or reset to default) is for the provider to decide. =json= is =builtins.toJSON=: keys sorted,
+no whitespace.
+
+* Tests
+=tests/default.nix= holds the tests in nix-unit's format:
+
+| Test                                 | Checks                                                                    |
+|--------------------------------------+---------------------------------------------------------------------------|
+| =testRDachaMatchesExport=            | =tests/r-dacha.nix= renders the commands of =tests/r-dacha.export.rsc=, compared as canonical commands (=tests/rsc.nix=: order, quoting, =set name= vs =[ find name= ]=, =.role= and the comment tag normalised) |
+| =testRDachaKeepsRuleOrder=           | ordered menus keep the export's order                                     |
+| =testRDacha{Script,Document}IsGolden= | rendering equals the committed =tests/r-dacha.rsc= and =tests/r-dacha.json= |
+| =testDeterministic*=                 | the module order does not change the output                               |
+| =testIdentity*=, =testAddsAfter...=, =testQuoting=, =testRawValue=, =testGoodValues= | identities, ordering, quoting, accepted values |
+| =testBad*=, =testUnknown*=, =testInt*=, ... | bad values fail evaluation; nix-unit matches the error message      |
+
+=tests/r-dacha.export.rsc= is r-dacha's export, anonymised and with secrets fixture-data-removed.invalid; the model takes
+the secrets as options (=secrets.*=) whose defaults are the placeholders. After a deliberate change to
+rendering, rewrite the golden files from =evalRouter='s =rsc= and =json= (the JSON pretty-printed).
+
+#+begin_src sh
+nix-unit --expr 'import ./module/tests { lib = import <nixpkgs/lib>; }'
+nix build --impure --expr '(import ./module { pkgs = import <nixpkgs> {}; }).check'   # no nix-unit; messages not matched
+#+end_src
+
+=tests/chr.nix= is a NixOS VM test on the M2 harness: =tests/chr-model.nix= (r-dacha's menus a
+factory CHR has, on its one port) renders a script, CHR fetches it from the client and imports it, and
+every entry of the document is then found on the router by its identity, with its values.
+#+begin_src sh
+nix build --impure --expr 'let pkgs = import <nixpkgs> {system = "x86_64-linux";}; in
+  import ./module/tests/chr.nix { inherit pkgs; chrImage = pkgs.callPackage ./nix/chr-image.nix {}; }'
+#+end_src
+
+Evaluating r-dacha's model and rendering both outputs takes about 0.15 s of CPU (0.7 M thunks)
+on an M-series Mac; the whole nix-unit suite about 1 s.
+
+* Limits
+- The schema reports no defaults, so the module cannot tell a value equal to the default from one
+  set on purpose; it renders what is set.
+- Types are only as precise as =/console/inspect=: many properties are =unknown= (any string), some
+  enums carry the router's own object names (=instance= of BGP connections lists =AS100=), and
+  =ipv4= accepts a prefix because RouterOS reports addresses that way.
+- References between menus (an address on an interface that is not defined) are not checked.
+- The order of menus not in =order.nix= is by path, which can put an item after one that refers to
+  it.
+- Ranges ending at 2^64-1 are read as ending at 2^63-1 (Nix integers are 64-bit signed).
