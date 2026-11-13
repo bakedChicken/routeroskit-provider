@@ -75,7 +75,7 @@ func (r *tableResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 		if p.Bool {
 			rule[p.Attr] = schema.BoolAttribute{Optional: true, Computed: true, Description: desc}
 		} else {
-			rule[p.Attr] = schema.StringAttribute{Optional: true, Computed: true, Sensitive: p.Sensitive, Description: desc}
+			rule[p.Attr] = schema.StringAttribute{Optional: true, Computed: true, Sensitive: p.Sensitive, Description: desc, Validators: p.validators()}
 		}
 	}
 	resp.Schema = schema.Schema{

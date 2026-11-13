@@ -151,7 +151,7 @@ func itemAttribute(p prop, key bool) schema.Attribute {
 		if p.CreateOnly {
 			mods = append(mods, stringplanmodifier.RequiresReplaceIfConfigured())
 		}
-		return schema.StringAttribute{Optional: true, Computed: true, Sensitive: p.Sensitive, Description: desc, PlanModifiers: mods}
+		return schema.StringAttribute{Optional: true, Computed: true, Sensitive: p.Sensitive, Description: desc, PlanModifiers: mods, Validators: p.validators()}
 	}
 }
 

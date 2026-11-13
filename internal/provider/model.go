@@ -43,6 +43,7 @@ type prop struct {
 	Settable   bool   // in add or set: Optional and Computed; otherwise Computed only
 	CreateOnly bool   // in add but not set: changing it replaces the item
 	Sensitive  bool
+	check      *valueCheck // checks configured values; nil when the type is not checked
 }
 
 // menuSpec is one generated resource.
@@ -154,6 +155,10 @@ func buildSpec(m *rosschema.Menu) (menuSpec, bool) {
 			attr += "_"
 		}
 		used[attr] = true
+		var check *valueCheck
+		if settable && p.Type != "bool" {
+			check = newCheck(p)
+		}
 		spec.Props = append(spec.Props, prop{
 			Name:       p.Name,
 			Attr:       attr,
@@ -161,6 +166,7 @@ func buildSpec(m *rosschema.Menu) (menuSpec, bool) {
 			Settable:   settable,
 			CreateOnly: spec.Kind != kindSingleton && spec.Kind != kindFixed && in("add") && !in("set") && slices.Contains(m.Commands, "set"),
 			Sensitive:  sensitiveName.MatchString(p.Name),
+			check:      check,
 		})
 		anySettable = anySettable || settable
 	}

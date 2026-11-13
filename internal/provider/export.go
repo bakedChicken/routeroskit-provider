@@ -38,7 +38,7 @@ func Menus() ([]Menu, error) {
 			m.Key = s.Key.Name
 		}
 		for _, p := range s.Props {
-			m.Props = append(m.Props, Prop(p))
+			m.Props = append(m.Props, Prop{Name: p.Name, Attr: p.Attr, Bool: p.Bool, Settable: p.Settable, CreateOnly: p.CreateOnly, Sensitive: p.Sensitive})
 		}
 		out[i] = m
 	}

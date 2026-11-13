@@ -87,7 +87,27 @@ generated when the provider starts, from the schema embedded in the binary
 (=/ip/firewall/filter= is =rosform_ip_firewall_filter=), and a property's attribute name is its
 RouterOS name the same way (=dst-port= is =dst_port=; a leading digit gets =p=, Terraform's reserved
 names and =id= get =ros_=). Every value is a string as RouterOS prints it, except yes/no properties,
-which are bools. RouterOS validates values; the schema's types are not enforced.
+which are bools.
+
+=tofu validate= and =plan= check values where the schema's type is reliable, by the same rules as
+the Nix module (=module/README.org=, /Values/):
+
+| Schema type              | Checked                                                                 |
+|--------------------------+-------------------------------------------------------------------------|
+| =int=                    | decimals in =min..max= and ranges =n-m=, comma-separated (=dst-port=)   |
+| =enum= with two or more values | a member, or a member followed by =,= or =:= (=ipsec-policy=, =new-ttl=) |
+| =bool=                   | a Terraform bool                                                         |
+
+Both take the property's keywords and completions (=protocol = "tcp"=), a leading =!= where the
+property is negatable, and the empty value. Not checked, so RouterOS judges them on apply: strings,
+addresses and other types, and enums with one value, which on a router with few objects are
+references (=profile= ="default"=, =switch= ="switch1"=) or open values (=keepalive-timeout=
+="disabled"= or a duration). A bad value fails with the property and what it takes:
+
+#+begin_example
+Error: Invalid RouterOS value
+  vlan-id="4095": RouterOS vlan-id takes an integer in 1..4094.
+#+end_example
 
 #+begin_src hcl
 provider "rosform" {
