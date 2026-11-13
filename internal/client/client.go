@@ -149,13 +149,19 @@ func (c *Client) menuURL(menu string, segments ...string) string {
 			continue
 		}
 		b.WriteByte('/')
-		b.WriteString(url.PathEscape(s))
+		b.WriteString(pathEscape(s))
 	}
 	for _, s := range segments {
 		b.WriteByte('/')
-		b.WriteString(url.PathEscape(s))
+		b.WriteString(pathEscape(s))
 	}
 	return b.String()
+}
+
+// pathEscape escapes a path segment but keeps "*": RouterOS does not decode %2A, so the id *1F
+// must be sent as is (DELETE /rest/ip/address/%2A1F answers "missing or invalid resource identifier").
+func pathEscape(s string) string {
+	return strings.ReplaceAll(url.PathEscape(s), "%2A", "*")
 }
 
 func (c *Client) do(ctx context.Context, method, target string, body, out any) error {

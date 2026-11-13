@@ -81,18 +81,17 @@ func TestVerbsAndPaths(t *testing.T) {
 		{"GET", "/rest/ip/address", "", "u", "p"},
 		{"GET", "/rest/system/identity", "", "u", "p"},
 		{"PUT", "/rest/ip/address", `{"address":"10.0.0.3/24"}`, "u", "p"},
-		{"PATCH", "/rest/ip/address/%2A3", `{"comment":"x"}`, "u", "p"},
+		{"PATCH", "/rest/ip/address/*3", `{"comment":"x"}`, "u", "p"},
 		{"POST", "/rest/system/identity/set", `{"name":"r2"}`, "u", "p"},
 		{"POST", "/rest/ip/firewall/filter/move", `{"destination":"*1","numbers":"*3"}`, "u", "p"},
-		{"DELETE", "/rest/ip/address/%2A3", "", "u", "p"},
+		{"DELETE", "/rest/ip/address/*3", "", "u", "p"},
 	}
 	if len(*reqs) != len(want) {
 		t.Fatalf("requests = %v", *reqs)
 	}
 	for i, w := range want {
 		got := (*reqs)[i]
-		// url.PathEscape leaves * alone; accept either spelling.
-		got.path = strings.ReplaceAll(got.path, "*", "%2A")
+		// RouterOS does not decode %2A: ids must go out with a literal *.
 		if got != w {
 			t.Errorf("request %d = %+v, want %+v", i, got, w)
 		}
