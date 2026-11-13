@@ -24,7 +24,9 @@ module) and =treefmt= (gofumpt and alejandra report no changes).
 | Path                             | Holds                                                               |
 |----------------------------------+---------------------------------------------------------------------|
 | =cmd/terraform-provider-rosform= | provider binary (a stub until M3)                                   |
+| =cmd/rosform-schema=             | schema extractor: records =/console/inspect= and builds the schema  |
 | =internal/schema=                | =/console/inspect= extractor and the normalised, versioned schema   |
+| =schema=                         | committed schemas per RouterOS version (format in its README.org)   |
 | =internal/client=                | RouterOS REST client                                                |
 | =internal/provider=              | provider resources, generated from the schema                       |
 | =flake.nix=                      | package, dev shell, checks and formatter                            |

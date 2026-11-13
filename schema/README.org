@@ -1,0 +1,92 @@
+#+title: RouterOS schema
+
+=routeros-<version>.json= is the command tree of one RouterOS version as RouterOS itself publishes it
+through =/console/inspect=, normalised for the provider and the Nix module.
+
+* Format (=format: 1=)
+#+begin_src json
+{"format": 1, "routeros": "7.25", "menus": [
+  {"path": "/ip/firewall/filter", "nodeType": "dir", "kind": "list", "ordered": true,
+   "commands": ["add", "...", "set"], "menus": [],
+   "properties": [
+     {"name": "dst-port", "in": ["add", "get", "set"], "type": "int", "min": 0, "max": 65535,
+      "negatable": true, "multiple": true, "syntax": ["DstPort: [!]Port", "  Port: Range[,Port] (max 15 times)"]}]}]}
+#+end_src
+
+| Field                    | Meaning                                                                                      |
+|--------------------------+----------------------------------------------------------------------------------------------|
+| =path=                   | menu path, =/ip/address=; menus are sorted by path                                            |
+| =nodeType=               | =dir= (has commands) or =path= (only groups menus, such as =/ip=)                               |
+| =kind=                   | =list= (add and remove), =singleton= (set without numbers), =fixed= (set with numbers, no add), =none= |
+| =ordered=                | the menu has =move=: item order matters (firewall rules)                                     |
+| =commands=, =menus=      | command and child menu names                                                                 |
+| =properties[].in=        | where the property appears: =add=, =set= (arguments) and =get= (readable values)              |
+| =readOnly=               | readable but neither in add nor in set                                                       |
+| =createOnly=             | in add but not in set, in a menu that has set                                                |
+| =writeOnly=              | in add or set but not readable, in a menu that has get                                       |
+| =type=                   | =bool=, =enum=, =int=, =string=, =duration=, =ipv4=, =ipv4-prefix=, =ipv4-range=, =ipv6=, =ipv6-prefix=, =mac=, =union= (see =types=), =unknown= |
+| =min=, =max=             | integer range, from the first =a..b= of an integer syntax                                    |
+| =values=                 | members of a closed enum                                                                     |
+| =suggestions=            | values the console completes for an open type                                                |
+| =keywords=               | special values such as =auto=, =unlimited=, or =yes=/=no= next to another type               |
+| =negatable=, =multiple=  | the value takes a leading =!= / is a comma-separated list                                    |
+| =syntax=                 | the inspect syntax rows, indented by nesting, as =Symbol: text=                              |
+
+Arguments that address items rather than set values (=numbers=, =copy-from=, =place-before=) are not
+properties. Defaults are not in the schema: =/console/inspect= does not report them.
+
+* How it is produced
+=cmd/rosform-schema= walks the tree with read-only inspect requests only:
+- =request=child= on every =dir= and =path= node (children: =dir=, =path=, =cmd=, =arg=);
+- =request=child= on each =add= and =set= command (its arguments), =request=syntax= and
+  =request=completion= on each argument;
+- =request=completion= on =<menu> get value-name= (every readable property; the syntax of
+  =value-name= lists only those with a description, and nothing for singletons such as
+  =/system/identity=).
+
+The raw answers are a /recording/ (format in =internal/schema/recording.go=). The SSH transport runs
+the RouterOS script =rosform-schema script= prints and parses its output; the REST transport makes the
+same requests with =POST /rest/console/inspect= ={"request": ..., "path": "ip,address"}= and writes the
+same recording.
+
+The 7.25 schema is built offline from recordings of r-dacha (hAP-class Chateau 5G, arm64, RouterOS
+7.25), taken read-only through hq's exec in three calls, each the exact output of the script below
+(about 8 s and 0.5 MB each):
+
+| Recording       | Script                                                                                    |
+|-----------------+-------------------------------------------------------------------------------------------|
+| =interface.txt= | =rosform-schema script interface=                                                          |
+| =ip.txt=        | =rosform-schema script ip ipv6=                                                            |
+| =other.txt=     | =:do {<script -shallow "">}; :do {<script routing tool system app certificate console container disk environment file log mpls partitions port ppp queue radius safe-mode snmp special-login task terminal user zerotier>}= |
+
+Each call's output went into hq's audit log and was copied from there byte for byte (carriage returns
+removed). They are in =internal/schema/testdata/r-dacha-7.25/= with the router's
+=/system resource print=. Rebuild with:
+
+#+begin_src sh
+D=internal/schema/testdata/r-dacha-7.25
+go run ./cmd/rosform-schema build -resource $D/system-resource.txt -o schema/routeros-7.25.json \
+  $D/interface.txt $D/ip.txt $D/other.txt
+#+end_src
+
+=go test ./internal/schema= fails when the committed file is not what the recordings build to, and
+when a menu, command or property used by r-dacha's export (=testdata/r-dacha.rsc=, secrets
+fixture-data-removed.invalid) is missing.
+
+Against a live router (a CHR test VM, for instance):
+#+begin_src sh
+ROSFORM_PASSWORD=... rosform-schema extract -transport rest -url https://192.0.2.1 -insecure -o schema.json
+rosform-schema extract -transport ssh -host admin@192.0.2.1 -o schema.json
+rosform-schema record -transport ssh -host admin@192.0.2.1 -o recording.txt   # raw, for fixtures
+#+end_src
+
+* Limits of =/console/inspect=
+- Many arguments have an empty syntax (=mtu=, =vrf=, flags such as =blackhole=); their type is
+  =unknown= unless completions give an enum or yes/no. Read-only properties have no syntax at all.
+- Completions and syntax list the router's objects for reference arguments (interface names, address
+  lists, users, certificates). The 7.25 recordings come from a configured router, so =suggestions=
+  and some =syntax= rows carry r-dacha's names (interfaces, address lists, user names, wifi MACs). An extraction from a clean CHR (M2) will not.
+- REST does not request the syntax of arguments named =where=, =do=, =else=, =rule=, =command= and
+  =on-error=: [[https://github.com/tikoci/restraml][tikoci/restraml]] found that it crashes the REST
+  server. Over the CLI it works, so the 7.25 recordings have it.
+- The syntax text of =routing filter rule add rule= contains a NUL byte; the parser reads it as a space.

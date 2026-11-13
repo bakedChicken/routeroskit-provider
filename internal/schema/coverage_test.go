@@ -1,0 +1,280 @@
+package schema
+
+import (
+	"bufio"
+	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+)
+
+const recordingDir = "testdata/r-dacha-7.25"
+
+var (
+	recordedOnce   sync.Once
+	recordedSchema *Schema
+	recordedErr    error
+)
+
+// recorded builds the 7.25 schema from the r-dacha recordings, once per test binary.
+func recorded(t *testing.T) *Schema {
+	t.Helper()
+	recordedOnce.Do(func() {
+		res, err := os.ReadFile(filepath.Join(recordingDir, "system-resource.txt"))
+		if err != nil {
+			recordedErr = err
+			return
+		}
+		version, err := ParseResourceVersion(string(res))
+		if err != nil {
+			recordedErr = err
+			return
+		}
+		rec := NewRecording()
+		files, _ := filepath.Glob(filepath.Join(recordingDir, "*.txt"))
+		for _, f := range files {
+			if strings.HasSuffix(f, "system-resource.txt") {
+				continue
+			}
+			b, err := os.ReadFile(f)
+			if err != nil {
+				recordedErr = err
+				return
+			}
+			if err := rec.Parse(bytes.NewReader(b)); err != nil {
+				recordedErr = err
+				return
+			}
+		}
+		recordedSchema = Build(version, rec)
+	})
+	if recordedErr != nil {
+		t.Fatal(recordedErr)
+	}
+	return recordedSchema
+}
+
+// TestCommittedSchemaIsReproducible checks that schema/routeros-7.25.json is what the recordings
+// build to.
+func TestCommittedSchemaIsReproducible(t *testing.T) {
+	s := recorded(t)
+	var b bytes.Buffer
+	if _, err := s.WriteTo(&b); err != nil {
+		t.Fatal(err)
+	}
+	committed, err := os.ReadFile("../../schema/routeros-7.25.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(b.Bytes(), committed) {
+		t.Fatal("schema/routeros-7.25.json differs from the schema built from " + recordingDir +
+			"; rebuild it with: go run ./cmd/rosform-schema build -resource " + recordingDir +
+			"/system-resource.txt -o schema/routeros-7.25.json " + recordingDir + "/{interface,ip,other}.txt")
+	}
+	if s.RouterOS != "7.25" {
+		t.Fatalf("version %q, want 7.25", s.RouterOS)
+	}
+}
+
+// exportCommand is one command of an export: /path cmd key=value...
+type exportCommand struct {
+	line int
+	path string // /ip/address
+	cmd  string
+	keys []string
+}
+
+// parseExport reads the commands of a RouterOS export: section headers (/ip address) with the
+// command on the same line or on the lines that follow.
+func parseExport(t *testing.T, path string) []exportCommand {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	var out []exportCommand
+	section := ""
+	sc := bufio.NewScanner(f)
+	n, pending := 0, ""
+	for sc.Scan() {
+		n++
+		line := strings.TrimSpace(sc.Text())
+		if strings.HasSuffix(line, "\\") {
+			pending += strings.TrimSuffix(line, "\\")
+			continue
+		}
+		line, pending = pending+line, ""
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		words := tokens(line)
+		if strings.HasPrefix(line, "/") {
+			var menu []string
+			words[0] = strings.TrimPrefix(words[0], "/")
+			i := 0
+			for ; i < len(words) && !strings.ContainsAny(words[i], "=[\"") && !isCommand(words[i]); i++ {
+				menu = append(menu, words[i])
+			}
+			section = "/" + strings.Join(menu, "/")
+			words = words[i:]
+			if len(words) == 0 {
+				continue
+			}
+		}
+		if section == "" {
+			t.Fatalf("%s:%d: command outside a section", path, n)
+		}
+		c := exportCommand{line: n, path: section, cmd: words[0]}
+		prefix := ""
+		for _, w := range words[1:] {
+			k, _, ok := strings.Cut(w, "=")
+			if !ok || strings.HasPrefix(w, "[") {
+				continue // an item name or [ find ... ]
+			}
+			// ".role" continues the dotted prefix of the key before it (local.address .role).
+			if strings.HasPrefix(k, ".") {
+				k = prefix + k[1:]
+			}
+			if i := strings.LastIndexByte(k, '.'); i >= 0 {
+				prefix = k[:i+1]
+			}
+			c.keys = append(c.keys, k)
+		}
+		out = append(out, c)
+	}
+	if err := sc.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func isCommand(w string) bool {
+	switch w {
+	case "add", "set", "remove", "unset", "enable", "disable", "move", "print", "export":
+		return true
+	}
+	return false
+}
+
+// tokens splits an export line into words, keeping quoted strings and [ ... ] together.
+func tokens(line string) []string {
+	var out []string
+	var b strings.Builder
+	quoted, depth := false, 0
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		switch {
+		case quoted && c == '\\' && i+1 < len(line):
+			b.WriteByte(c)
+			i++
+			b.WriteByte(line[i])
+			continue
+		case c == '"':
+			quoted = !quoted
+		case !quoted && c == '[':
+			depth++
+		case !quoted && c == ']':
+			depth--
+		case !quoted && depth == 0 && c == ' ':
+			if b.Len() > 0 {
+				out = append(out, b.String())
+				b.Reset()
+			}
+			continue
+		}
+		b.WriteByte(c)
+	}
+	if b.Len() > 0 {
+		out = append(out, b.String())
+	}
+	return out
+}
+
+// coverageGaps lists the menus, commands and properties the export commands use that the
+// schema lacks.
+func coverageGaps(s *Schema, cmds []exportCommand) []string {
+	var gaps []string
+	for _, c := range cmds {
+		m, ok := s.Menu(c.path)
+		if !ok {
+			gaps = append(gaps, fmt.Sprintf("line %d: menu %s is not in the schema", c.line, c.path))
+			continue
+		}
+		if !contains(m.Commands, c.cmd) {
+			gaps = append(gaps, fmt.Sprintf("line %d: %s has no command %s", c.line, c.path, c.cmd))
+			continue
+		}
+		for _, k := range c.keys {
+			p, ok := m.Property(k)
+			if !ok {
+				gaps = append(gaps, fmt.Sprintf("line %d: %s has no property %s", c.line, c.path, k))
+				continue
+			}
+			if !contains(p.In, c.cmd) {
+				gaps = append(gaps, fmt.Sprintf("line %d: %s %s does not take %s (it is in %v)", c.line, c.path, c.cmd, k, p.In))
+			}
+		}
+	}
+	return gaps
+}
+
+// TestSchemaCoversRDacha checks that every menu, command and property r-dacha's export uses is in
+// the schema.
+func TestSchemaCoversRDacha(t *testing.T) {
+	s := recorded(t)
+	cmds := parseExport(t, "testdata/r-dacha.rsc")
+	if len(cmds) < 100 {
+		t.Fatalf("parsed only %d commands from the export", len(cmds))
+	}
+	for _, g := range coverageGaps(s, cmds) {
+		t.Error(g)
+	}
+	menus := map[string]bool{}
+	for _, c := range cmds {
+		menus[c.path] = true
+	}
+	t.Logf("%d commands over %d menus of r-dacha are covered", len(cmds), len(menus))
+}
+
+func TestCoverageGapsReportsMissing(t *testing.T) {
+	s := recorded(t)
+	gaps := coverageGaps(s, []exportCommand{
+		{line: 1, path: "/ip/nonexistent", cmd: "add"},
+		{line: 2, path: "/ip/address", cmd: "frobnicate"},
+		{line: 3, path: "/ip/address", cmd: "add", keys: []string{"address", "no-such-property"}},
+		{line: 4, path: "/ip/address", cmd: "set", keys: []string{"actual-interface"}},
+	})
+	if len(gaps) != 4 {
+		t.Fatalf("got %d gaps, want 4: %q", len(gaps), gaps)
+	}
+}
+
+func TestParseExport(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "x.rsc")
+	src := "# header\n/ip dhcp-client\n# comment\nadd interface=ether5 name=client1\n" +
+		"/routing bgp connection add local.address=192.0.2.1 .role=ibgp name=\"a b\" \\\n    output.network=X\n" +
+		"/ip service set ftp disabled=yes\n/ipv6 nd set [ find default=yes ] disabled=yes\n"
+	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := parseExport(t, path)
+	want := []exportCommand{
+		{path: "/ip/dhcp-client", cmd: "add", keys: []string{"interface", "name"}},
+		{path: "/routing/bgp/connection", cmd: "add", keys: []string{"local.address", "local.role", "name", "output.network"}},
+		{path: "/ip/service", cmd: "set", keys: []string{"disabled"}},
+		{path: "/ipv6/nd", cmd: "set", keys: []string{"disabled"}},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d commands, want %d: %+v", len(got), len(want), got)
+	}
+	for i := range want {
+		if got[i].path != want[i].path || got[i].cmd != want[i].cmd || strings.Join(got[i].keys, " ") != strings.Join(want[i].keys, " ") {
+			t.Errorf("command %d: got %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}
