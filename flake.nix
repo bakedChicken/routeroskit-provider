@@ -130,6 +130,18 @@
           chrImage = config.packages.chr-image;
         });
 
+      flake.checks.x86_64-linux.coverage = withSystem "x86_64-linux" ({
+        config,
+        pkgs,
+        ...
+      }:
+        import ./nix/tests/coverage.nix {
+          inherit pkgs;
+          chrImage = config.packages.chr-image;
+          provider = config.packages.rosform-provider;
+          importer = config.packages.rosform-import;
+        });
+
       flake.lib = (import ./module {inherit (inputs.nixpkgs) lib;}).lib;
     });
 }

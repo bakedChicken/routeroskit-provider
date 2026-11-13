@@ -387,6 +387,11 @@ func importMenu(ctx context.Context, c *client.Client, mi *menuInfo, cmds []comm
 			probs = append(probs, fmt.Sprintf("%s: export line %d matches no item the router lists; left out", mi.schema.Path, cmd.Line))
 			continue
 		}
+		if transient[mi.schema.Path] != "" && it["name"] == transient[mi.schema.Path] {
+			probs = append(probs, fmt.Sprintf("%s: %s is RouterOS's own and does not survive a reboot; left out", mi.schema.Path, it["name"]))
+			used[it.ID()] = true
+			continue
+		}
 		used[it.ID()] = true
 		var e entry
 		var pr []string
@@ -442,6 +447,11 @@ func importMenu(ctx context.Context, c *client.Client, mi *menuInfo, cmds []comm
 	}
 	return out, probs, nil
 }
+
+// transient are items RouterOS adds by itself, exports as if they were configuration and drops
+// again: CHR 7.25 adds /system/keymat-provider default at its first boot and has it no more after
+// a reboot. They are not imported (a plan after the reboot would add them back).
+var transient = map[string]string{"/system/keymat-provider": "default"}
 
 var nonKey = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
 

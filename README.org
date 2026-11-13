@@ -31,6 +31,8 @@ image is fetched from =download.mikrotik.com= and runs on the free licence tier 
 | =nix/tests/chr.nix=   | M2 test: set =/system identity= over REST and read it back                  |
 | =nix/tests/provider.nix= | M3 test: OpenTofu with the provider against CHR                          |
 | =nix/tests/schema.nix= | M1 test: extract the schema from CHR over REST, compare with r-dacha's (=schema/README.org=) |
+| =nix/tests/coverage.nix= | M4 test: r-dacha's configuration on CHR, imported, rendered, planned empty (below) |
+| =nix/tests/r-dacha-chr.rsc= | r-dacha's export as far as CHR takes it (its header lists the changes) |
 
 ** How CHR is provisioned
 CHR is not a NixOS machine. The test script starts it with the driver's =create_machine=: QEMU boots the
@@ -51,7 +53,8 @@ CHR runs under TCG, not KVM: under KVM on the nested-virtualisation builder it s
 
 ** Writing a test
 =nix/chr-test.nix= takes ={pkgs, chrImage}= and returns a function of ={name, testScript, client ? {},
-nodes ? {}}=. =client= is an extra NixOS module for the client node (the provider and =tofu= in later
+nodes ? {}, ports ? 1}=. CHR gets =ports= Ethernet ports; the test network is on the last one
+(=CHR_PORT=, =ether<ports>=), the others are unconnected. =client= is an extra NixOS module for the client node (the provider and =tofu= in later
 milestones); =nodes= adds further NixOS nodes. The caller's =testScript= runs after CHR answers REST
 and can use:
 
@@ -60,6 +63,7 @@ and can use:
 | =router=                           | the CHR machine (=send_console=, =wait_for_console_text=)       |
 | =client=                           | NixOS node on VLAN 1 with =curl= and =jq=                       |
 | =CHR_ADDRESS=, =CHR_URL=           | =192.168.1.10= and =http://192.168.1.10/rest=                   |
+| =CHR_PORT=                         | the port on the test network                                    |
 | =CHR_USER=, =CHR_PASSWORD=         | the full-access test user                                       |
 | =CHR_ADMIN_PASSWORD=               | the admin password set at first login                           |
 | =chr_rest(method, path, body)=     | REST call with =curl= from =client=, returns the parsed JSON    |
@@ -71,6 +75,7 @@ sends =x86_64-linux= builds to the dev VM builder (it has the =kvm= and =nixos-t
 #+begin_src sh
 nix build -L .#checks.x86_64-linux.chr
 nix build -L .#checks.x86_64-linux.schema   # writes the CHR recording and schema to result/
+nix build -L .#checks.x86_64-linux.coverage
 #+end_src
 
 On an =x86_64-linux= machine =nix flake check= runs it with the other checks.
@@ -196,12 +201,30 @@ unmanaged until the module sets them. Values the module's types cannot take as R
 them (an empty value of a typed property) are written as =rosform.raw=. The command prints, per
 menu, how many entries it imported or why it skipped the menu, and every line it could not use
 (a property written as unset, =!name=, stays unmanaged). =-export file.rsc= reads a saved terse
-export instead of exporting on the router.
+export instead of exporting on the router. Items RouterOS adds and drops by itself are left out
+(CHR's =/system/keymat-provider default= exists after the first boot only).
 
 =internal/importer='s =TestImportRDacha= imports r-dacha's whole export, LTE, wifi radios and the
 switch chip included, from a fake router that prints its items; the result is committed as
 =module/tests/r-dacha.imported.nix= and =r-dacha.imports.tf.json=, and the module's tests check
 that the bridge makes exactly the resources those import blocks adopt.
+
+** The coverage test
+=nix/tests/coverage.nix= (=checks.x86_64-linux.coverage=) is M4's done-when. CHR runs with six
+ports (ether1 to ether5 like r-dacha, ether6 on the test network) and imports
+=nix/tests/r-dacha-chr.rsc=: r-dacha's export without the hardware CHR lacks (=/interface lte=,
+=/interface lte apn=, the wifi radios, =/interface ethernet switch=) and what refers to it. Then
+1. =rosform-import= writes =router.nix= and =imports.tf.json= on the client;
+2. the module renders through the bridge (=nix-instantiate= on the client) to =main.tf.json=, and
+   =tofu plan= shows only imports, one per import block; after =tofu apply= the plan is empty;
+3. the test edits =router.nix=: the first two =ip.firewall.filter= rules swap places, the address
+   on =vlan22= moves to =172.16.23.1/24=, =vlan20='s comment changes. The plan is three in-place
+   updates; after the apply the rules kept their =.id=s (moved, not re-added), the router holds the
+   new values, and the plan is empty;
+4. CHR reboots (the harness starts it with =allow_reboot=); the plan is still empty.
+
+The hardware menus left out on CHR are covered without a router: =TestImportRDacha= imports them
+from the fake router, and the module's tests render them through the bridge.
 
 * Layout
 | Path                             | Holds                                                               |
