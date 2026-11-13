@@ -33,6 +33,17 @@
 
         packages.default = config.packages.rosform-provider;
 
+        packages.rosform-schema = pkgs.buildGoModule {
+          pname = "rosform-schema";
+          version = "0.0.0";
+          src = ./.;
+          vendorHash = null;
+          subPackages = ["cmd/rosform-schema"];
+          ldflags = ["-s" "-w"];
+          doCheck = false;
+          meta.license = pkgs.lib.licenses.mpl20;
+        };
+
         checks.build = config.packages.rosform-provider;
 
         checks.go-test = pkgs.buildGoModule {
@@ -71,6 +82,17 @@
         import ./nix/tests/chr.nix {
           inherit pkgs;
           chrImage = config.packages.chr-image;
+        });
+
+      flake.checks.x86_64-linux.schema = withSystem "x86_64-linux" ({
+        config,
+        pkgs,
+        ...
+      }:
+        import ./nix/tests/schema.nix {
+          inherit pkgs;
+          chrImage = config.packages.chr-image;
+          rosformSchema = config.packages.rosform-schema;
         });
     });
 }
