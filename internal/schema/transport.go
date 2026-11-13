@@ -66,16 +66,15 @@ func (s *SSH) Version(ctx context.Context) (string, error) {
 	return ParseResourceVersion(string(out))
 }
 
-// DefaultSkipSyntax lists argument names whose request=syntax is reported to crash the REST
-// server (tikoci/restraml skips them); REST leaves their syntax out of the recording.
-var DefaultSkipSyntax = []string{"where", "do", "else", "rule", "command", "on-error"}
-
 // REST records through the REST API: POST /rest/console/inspect with {"request", "path"}.
 type REST struct {
 	BaseURL        string // such as https://192.0.2.1
 	User, Password string
 	Client         *http.Client
-	// SkipSyntax names arguments whose syntax is not requested; nil means DefaultSkipSyntax.
+	// SkipSyntax names arguments whose syntax is not requested. tikoci/restraml skips where,
+	// do, else, rule, command and on-error because asking crashed the REST server of older
+	// versions; RouterOS 7.25 answers all of them (nix/tests/schema.nix asks), so none are
+	// skipped by default.
 	SkipSyntax []string
 }
 
@@ -153,11 +152,7 @@ func (c *REST) Version(ctx context.Context) (string, error) {
 
 // Record implements Recorder. It makes the same requests as Script, one HTTP call each.
 func (c *REST) Record(ctx context.Context, roots []string) (*Recording, error) {
-	skip := c.SkipSyntax
-	if skip == nil {
-		skip = DefaultSkipSyntax
-	}
-	return walk(ctx, c.inspect, roots, skip)
+	return walk(ctx, c.inspect, roots, c.SkipSyntax)
 }
 
 type inspectFunc func(ctx context.Context, request, path string) ([]map[string]string, error)
@@ -246,7 +241,11 @@ func walk(ctx context.Context, inspect inspectFunc, roots []string, skipSyntax [
 					for _, s := range srows {
 						var nested int
 						_, _ = fmt.Sscan(s["nested"], &nested)
-						syn = append(syn, SyntaxRow{Nested: nested, NoNorm: s["nonorm"] == "true", SymbolType: s["symbol-type"], Symbol: s["symbol"], Text: s["text"]})
+						// The NUL bytes of "routing filter rule add rule" become spaces, as in Parse.
+						syn = append(syn, SyntaxRow{
+							Nested: nested, NoNorm: s["nonorm"] == "true", SymbolType: s["symbol-type"],
+							Symbol: strings.ReplaceAll(s["symbol"], "\x00", " "), Text: strings.ReplaceAll(s["text"], "\x00", " "),
+						})
 					}
 					rec.Syntax[ap] = syn
 				}

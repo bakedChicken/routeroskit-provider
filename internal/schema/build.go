@@ -23,19 +23,27 @@ type Schema struct {
 type Menu struct {
 	Path     string `json:"path"`     // /ip/address
 	NodeType string `json:"nodeType"` // dir or path
+	// Source names the router the menu was recorded on, such as "chr" or "r-dacha": a schema
+	// merged from several recordings (see Merge) says where each menu came from.
+	Source string `json:"source,omitempty"`
 	// Kind is "list" (add and remove), "singleton" (set without numbers), "fixed" (set with
 	// numbers but no add: a fixed set of items such as /interface/ethernet) or "none".
-	Kind       string     `json:"kind"`
-	Ordered    bool       `json:"ordered,omitempty"` // has move: rule order matters
-	Commands   []string   `json:"commands,omitempty"`
-	Menus      []string   `json:"menus,omitempty"` // child menus, by name
-	Properties []Property `json:"properties,omitempty"`
+	Kind     string   `json:"kind"`
+	Ordered  bool     `json:"ordered,omitempty"` // has move: rule order matters
+	Commands []string `json:"commands,omitempty"`
+	Menus    []string `json:"menus,omitempty"` // child menus, by name
+	// CommandSources names the router of each command that Merge added from another router.
+	CommandSources map[string]string `json:"commandSources,omitempty"`
+	Properties     []Property        `json:"properties,omitempty"`
 }
 
 // A Property is a value of the items of a menu: an argument of add or set, or a value that get
 // returns.
 type Property struct {
 	Name string `json:"name"`
+	// Source names the router the property was recorded on when Merge added it from another
+	// router than its menu's.
+	Source string `json:"source,omitempty"`
 	// In lists where the property appears: "add", "get" (readable) and "set".
 	In []string `json:"in"`
 	// ReadOnly: readable, not settable. CreateOnly: given to add, not to set, in a menu that

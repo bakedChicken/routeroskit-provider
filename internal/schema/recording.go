@@ -259,6 +259,10 @@ func (r *Recording) WriteTo(w io.Writer) (int64, error) {
 			b.WriteString("V\t" + p + completionFields(v) + "\n")
 		}
 	}
+	// Like the script, a syntax or completion list that was written before is written as a
+	// reference to its first argument (R, F), which keeps a REST recording as small as one made
+	// over SSH.
+	syntaxSeen, compSeen := map[string]string{}, map[string]string{}
 	for _, c := range sortedKeys(r.Args) {
 		b.WriteString("A\t" + c)
 		for _, a := range r.Args[c] {
@@ -267,18 +271,26 @@ func (r *Recording) WriteTo(w io.Writer) (int64, error) {
 		b.WriteByte('\n')
 		for _, a := range r.Args[c] {
 			ap := c + "," + a
-			if ref, ok := r.SyntaxRef[ap]; ok {
-				b.WriteString("R\t" + ap + "\t" + ref + "\n")
-			} else if rows, ok := r.Syntax[ap]; ok {
-				b.WriteString("S\t" + ap + "\n")
+			if rows, ok := r.SyntaxOf(ap); ok {
+				var s strings.Builder
 				for _, row := range rows {
-					fmt.Fprintf(&b, "%d\t%t\t%s\t%s\t%s\n", row.Nested, row.NoNorm, row.SymbolType, row.Symbol, row.Text)
+					fmt.Fprintf(&s, "%d\t%t\t%s\t%s\t%s\n", row.Nested, row.NoNorm, row.SymbolType, row.Symbol, row.Text)
+				}
+				if ref, ok := syntaxSeen[s.String()]; ok {
+					b.WriteString("R\t" + ap + "\t" + ref + "\n")
+				} else {
+					syntaxSeen[s.String()] = ap
+					b.WriteString("S\t" + ap + "\n" + s.String())
 				}
 			}
-			if ref, ok := r.CompRef[ap]; ok {
-				b.WriteString("F\t" + ap + "\t" + ref + "\n")
-			} else if cs, ok := r.Completion[ap]; ok && len(cs) > 0 {
-				b.WriteString("E\t" + ap + completionFields(cs) + "\n")
+			if cs := r.CompletionsOf(ap); len(cs) > 0 {
+				f := completionFields(cs)
+				if ref, ok := compSeen[f]; ok {
+					b.WriteString("F\t" + ap + "\t" + ref + "\n")
+				} else {
+					compSeen[f] = ap
+					b.WriteString("E\t" + ap + f + "\n")
+				}
 			}
 		}
 	}

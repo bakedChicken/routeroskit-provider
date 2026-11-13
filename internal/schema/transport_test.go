@@ -43,7 +43,10 @@ func (f *fakeRouter) inspect(request, path string) ([]map[string]string, error) 
 		rows, _ := f.rec.SyntaxOf(path)
 		out := []map[string]string{}
 		for _, r := range rows {
-			out = append(out, map[string]string{"nested": fmt.Sprint(r.Nested), "nonorm": fmt.Sprint(r.NoNorm), "symbol-type": r.SymbolType, "symbol": r.Symbol, "text": r.Text, "type": "syntax"})
+			// RouterOS 7.25 sends NUL bytes in the syntax of "routing filter rule add rule";
+			// Parse has made them spaces.
+			text := strings.Replace(r.Text, "actions  ;", "actions\x00 ;", 1)
+			out = append(out, map[string]string{"nested": fmt.Sprint(r.Nested), "nonorm": fmt.Sprint(r.NoNorm), "symbol-type": r.SymbolType, "symbol": r.Symbol, "text": text, "type": "syntax"})
 		}
 		return out, nil
 	case "completion":
@@ -140,10 +143,6 @@ func TestRESTRecordsLikeTheRecording(t *testing.T) {
 		case "/rest/system/resource/get":
 			_ = json.NewEncoder(w).Encode(map[string]string{"ret": "7.25 (stable)"})
 		case "/rest/console/inspect":
-			if body["request"] == "syntax" && strings.HasSuffix(body["path"], ",rule") {
-				http.Error(w, "crashed", http.StatusInternalServerError)
-				return
-			}
 			rows, err := router.inspect(body["request"], body["path"])
 			if err != nil {
 				http.Error(w, `{"error":400,"message":"no such command"}`, http.StatusBadRequest)
@@ -160,16 +159,25 @@ func TestRESTRecordsLikeTheRecording(t *testing.T) {
 	}))
 	defer srv.Close()
 
+	roots := []string{"ip,address", "ip,firewall", "system,identity", "routing,filter"}
 	c := &REST{BaseURL: srv.URL, User: "admin", Password: "secret", Client: srv.Client()}
 	v, err := c.Version(context.Background())
 	if err != nil || v != "7.25" {
 		t.Fatalf("version %q, %v", v, err)
 	}
-	got, err := c.Record(context.Background(), []string{"ip,address", "ip,firewall", "system,identity", "routing,filter"})
+	full, err := c.Record(context.Background(), roots)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// REST skips the syntax of rule (it crashes the REST server); the recording has it.
+	if a, b := schemaJSON(t, full), schemaJSON(t, want); a != b {
+		t.Fatalf("REST recording builds to a different schema (%d vs %d bytes)", len(a), len(b))
+	}
+	// With SkipSyntax the syntax of rule is not requested, so it is missing from the recording.
+	skipping := &REST{BaseURL: srv.URL, User: "admin", Password: "secret", Client: srv.Client(), SkipSyntax: []string{"rule"}}
+	got, err := skipping.Record(context.Background(), roots)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for ap := range want.Syntax {
 		if strings.HasSuffix(ap, ",rule") {
 			delete(want.Syntax, ap)

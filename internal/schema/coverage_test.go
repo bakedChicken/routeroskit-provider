@@ -11,12 +11,20 @@ import (
 	"testing"
 )
 
-const recordingDir = "testdata/r-dacha-7.25"
+const (
+	recordingDir    = "testdata/r-dacha-7.25"
+	chrRecording    = "testdata/chr-7.25/recording.txt"
+	committedSchema = "../../schema/routeros-7.25.json"
+)
 
 var (
 	recordedOnce   sync.Once
 	recordedSchema *Schema
 	recordedErr    error
+
+	chrOnce   sync.Once
+	chrSchema *Schema
+	chrErr    error
 )
 
 // recorded builds the 7.25 schema from the r-dacha recordings, once per test binary.
@@ -50,6 +58,7 @@ func recorded(t *testing.T) *Schema {
 			}
 		}
 		recordedSchema = Build(version, rec)
+		recordedSchema.SetSource("r-dacha")
 	})
 	if recordedErr != nil {
 		t.Fatal(recordedErr)
@@ -57,26 +66,110 @@ func recorded(t *testing.T) *Schema {
 	return recordedSchema
 }
 
+// chr builds the 7.25 schema from the recording of a clean CHR, once per test binary.
+func chr(t *testing.T) *Schema {
+	t.Helper()
+	chrOnce.Do(func() {
+		b, err := os.ReadFile(chrRecording)
+		if err != nil {
+			chrErr = err
+			return
+		}
+		rec := NewRecording()
+		if chrErr = rec.Parse(bytes.NewReader(b)); chrErr != nil {
+			return
+		}
+		chrSchema = Build("7.25", rec)
+		chrSchema.SetSource("chr")
+	})
+	if chrErr != nil {
+		t.Fatal(chrErr)
+	}
+	return chrSchema
+}
+
+// committed is the schema schema/routeros-7.25.json holds: CHR's, with the menus of packages
+// CHR does not run taken from r-dacha.
+func committed(t *testing.T) *Schema {
+	t.Helper()
+	return Merge(chr(t), recorded(t))
+}
+
 // TestCommittedSchemaIsReproducible checks that schema/routeros-7.25.json is what the recordings
 // build to.
 func TestCommittedSchemaIsReproducible(t *testing.T) {
-	s := recorded(t)
+	s := committed(t)
 	var b bytes.Buffer
 	if _, err := s.WriteTo(&b); err != nil {
 		t.Fatal(err)
 	}
-	committed, err := os.ReadFile("../../schema/routeros-7.25.json")
+	got, err := os.ReadFile(committedSchema)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(b.Bytes(), committed) {
-		t.Fatal("schema/routeros-7.25.json differs from the schema built from " + recordingDir +
-			"; rebuild it with: go run ./cmd/rosform-schema build -resource " + recordingDir +
-			"/system-resource.txt -o schema/routeros-7.25.json " + recordingDir + "/{interface,ip,other}.txt")
+	if !bytes.Equal(b.Bytes(), got) {
+		t.Fatal("schema/routeros-7.25.json differs from the schema built from " + chrRecording + " and " +
+			recordingDir + "; rebuild it as schema/README.org says")
 	}
 	if s.RouterOS != "7.25" {
 		t.Fatalf("version %q, want 7.25", s.RouterOS)
 	}
+}
+
+// TestCommittedSchemaMarksRDachaParts checks that everything r-dacha has and CHR lacks (menus,
+// commands and properties of packages and hardware a CHR does not have) is in the committed
+// schema, marked as taken from r-dacha, and that nothing else is so marked. It logs the
+// differences.
+func TestCommittedSchemaMarksRDachaParts(t *testing.T) {
+	s := committed(t)
+	fromRDacha := map[string]bool{}
+	for _, d := range Compare(chr(t), recorded(t)) {
+		t.Log(d)
+		if !d.Missing() {
+			continue
+		}
+		fromRDacha[d.Path+" "+d.What+" "+d.Name] = true
+		m, ok := s.Menu(d.Path)
+		switch {
+		case !ok:
+			t.Errorf("%s: not in the committed schema", d)
+		case d.What == "menu" && m.Source != "r-dacha",
+			d.What == "command" && m.CommandSources[d.Name] != "r-dacha":
+			t.Errorf("%s: not marked as from r-dacha", d)
+		case d.What == "property":
+			if p, ok := m.Property(d.Name); !ok || p.Source != "r-dacha" {
+				t.Errorf("%s: not marked as from r-dacha", d)
+			}
+		}
+	}
+	marked := 0
+	for _, m := range s.Menus {
+		if m.Source != "chr" {
+			marked++
+			if !fromRDacha[m.Path+" menu "] {
+				t.Errorf("%s: source %q, but CHR has it", m.Path, m.Source)
+			}
+			continue
+		}
+		for c, src := range m.CommandSources {
+			marked++
+			if src != "r-dacha" || !fromRDacha[m.Path+" command "+c] {
+				t.Errorf("%s: command %s source %q", m.Path, c, src)
+			}
+		}
+		for _, p := range m.Properties {
+			if p.Source != "" {
+				marked++
+				if p.Source != "r-dacha" || !fromRDacha[m.Path+" property "+p.Name] {
+					t.Errorf("%s: property %s source %q", m.Path, p.Name, p.Source)
+				}
+			}
+		}
+	}
+	if marked != len(fromRDacha) {
+		t.Errorf("%d parts marked as from r-dacha, want %d", marked, len(fromRDacha))
+	}
+	t.Logf("%d menus, commands and properties are taken from r-dacha", marked)
 }
 
 // exportCommand is one command of an export: /path cmd key=value...
@@ -223,9 +316,9 @@ func coverageGaps(s *Schema, cmds []exportCommand) []string {
 }
 
 // TestSchemaCoversRDacha checks that every menu, command and property r-dacha's export uses is in
-// the schema.
+// the committed schema.
 func TestSchemaCoversRDacha(t *testing.T) {
-	s := recorded(t)
+	s := committed(t)
 	cmds := parseExport(t, "testdata/r-dacha.rsc")
 	if len(cmds) < 100 {
 		t.Fatalf("parsed only %d commands from the export", len(cmds))

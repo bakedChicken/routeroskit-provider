@@ -138,3 +138,23 @@ func TestScript(t *testing.T) {
 		t.Error("measure script still prints the recording")
 	}
 }
+
+// TestWriteToReferencesRepeats checks that a syntax or completion list written before is
+// written as an R or F reference, as the script does.
+func TestWriteToReferencesRepeats(t *testing.T) {
+	rec := NewRecording()
+	rec.Args["a,add"] = []string{"x", "y"}
+	rows := []SyntaxRow{{SymbolType: "definition", Text: "string value"}}
+	rec.Syntax["a,add,x"], rec.Syntax["a,add,y"] = rows, rows
+	cs := []Completion{{"arg", "no"}, {"arg", "yes"}}
+	rec.Completion["a,add,x"], rec.Completion["a,add,y"] = cs, cs
+	var b bytes.Buffer
+	if _, err := rec.WriteTo(&b); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"R\ta,add,y\ta,add,x\n", "F\ta,add,y\ta,add,x\n"} {
+		if !strings.Contains(b.String(), want) {
+			t.Errorf("no %q in\n%s", want, b.String())
+		}
+	}
+}
