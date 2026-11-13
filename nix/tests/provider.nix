@@ -1,6 +1,7 @@
 # M3: the provider against CHR through OpenTofu. The client node has tofu and the provider in a
 # filesystem mirror; the test applies identity, two addresses and three firewall filter rules,
-# checks the router over REST, expects empty re-plans, reorders the rules, imports an address
+# checks the router over REST, expects empty re-plans, reorders the rules, removes and adds an
+# address and a rule again outside tofu (new ids) and expects an empty plan, imports an address
 # made outside tofu, and destroys.
 {
   pkgs,
@@ -112,6 +113,29 @@ in
           # Moved, not re-created.
           t.assertEqual({r["comment"]: r[".id"] for r in filt}, ids_before)
           assert_empty_plan()
+
+      with subtest("items removed and added again outside tofu are found by their values"):
+          # New .ids for the same values, as after an export, reset and import: refresh finds the
+          # address and the rule by the values recorded at the last apply.
+          old = m3_addresses()["m3-a"]
+          chr_rest("DELETE", "ip/address/" + old[".id"])
+          new = chr_rest("PUT", "ip/address", {k: old[k] for k in ("address", "interface", "comment")})
+          t.assertNotEqual(new[".id"], old[".id"])
+          filt = static_filter()
+          est = filt[1]
+          t.assertEqual(est["comment"], "est")
+          chr_rest("DELETE", "ip/firewall/filter/" + est[".id"])
+          added = chr_rest("PUT", "ip/firewall/filter", {
+              **{k.replace("_", "-"): v for k, v in rules["est"].items()}, "place-before": filt[2][".id"],
+          })
+          filt = static_filter()
+          t.assertEqual([r.get("comment") for r in filt], ["ssh", "est", "invalid"])
+          t.assertNotEqual(added[".id"], est[".id"])
+          assert_empty_plan()
+          # The next apply works on the new items: nothing is added or removed.
+          tofu("apply", "-auto-approve")
+          t.assertEqual(m3_addresses()["m3-a"][".id"], new[".id"])
+          t.assertEqual([r[".id"] for r in static_filter()], [r[".id"] for r in filt])
 
       with subtest("import an address made outside tofu"):
           chr_rest("PUT", "ip/address", {"address": "10.10.2.1/24", "interface": "ether1", "comment": "m3-imported"})

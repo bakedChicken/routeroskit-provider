@@ -155,7 +155,7 @@ An item resource never stores RouterOS's =.id= as its identity: ids change acros
   =/ip/firewall/address-list=, ...). Create adds the item and keeps its =.id= in private state with
   the values RouterOS printed for the configured properties. Refresh finds the item by that
   =.id=; when the item under the id no longer has those values and exactly one other item has them
-  (the ids changed, after a reboot), that item. Changing a value sets it in place. Import with a
+  (the ids changed: after a reboot, or the item was removed and added again), that item. Changing a value sets it in place. Import with a
   JSON object of values that select exactly one item:
   ={"address": "192.0.2.1/24", "interface": "ether1"}=.
 
@@ -197,8 +197,10 @@ changed (a reboot), refresh finds the items again by the values recorded at the 
 resource logic (matching, reconcile, refresh) against a fake RouterOS; it also serves the provider
 over the plugin protocol so the framework validates every generated resource schema.
 =nix/tests/provider.nix= (=checks.x86_64-linux.provider=) runs OpenTofu with the provider from a
-filesystem mirror against CHR: identity, two addresses and three filter rules, empty re-plan,
-reorder, import of an address made over REST, destroy.
+filesystem mirror against CHR: identity, two addresses, three filter rules and a queue of
+=/queue/interface=, empty re-plan, reorder, an address and a rule removed and added again over
+REST (new =.id=s, found again by their values: the plan is empty and the next apply adds
+nothing), import of an address made over REST, destroy.
 
 * Whole-router import
 =cmd/rosform-import= reads a live router and writes its configuration as a module (=module/=) and

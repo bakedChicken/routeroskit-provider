@@ -591,3 +591,49 @@ func TestItemFixedByKey(t *testing.T) {
 		t.Error("adopting a missing interface succeeded")
 	}
 }
+
+// TestTableIDsChange: rules removed and added again outside tofu with the same values (new ids,
+// as after an export, reset and import) are found again by the values recorded at the last
+// apply: refresh changes nothing, and the next apply sets the new items, adding nothing.
+func TestTableIDsChange(t *testing.T) {
+	ctx := context.Background()
+	f, c := newFakeRouter(t)
+	f.lists["/ip/firewall/filter"] = nil
+	spec := specByType(t, "ip_firewall_filter")
+	r := &tableResource{spec: spec, client: c}
+	cfg := []values{
+		rule(spec, "chain", "input", "action", "accept", "comment", "a"),
+		rule(spec, "chain", "input", "action", "accept", "protocol", "tcp", "comment", "b"),
+	}
+	state, priv, err := r.apply(ctx, cfg, r.plannedRules(cfg, nil), nil, tablePrivate{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := f.ids("/ip/firewall/filter")
+	f.mu.Lock()
+	for i, it := range f.lists["/ip/firewall/filter"] {
+		it[".id"] = fmt.Sprintf("*%X", 0x100+i)
+	}
+	items := slices.Clone(f.lists["/ip/firewall/filter"])
+	f.mu.Unlock()
+	read, priv2 := r.readRules(items, state, priv)
+	if !sameRules(read, state) || !sameRules(r.plannedRules(cfg, read), read) {
+		t.Fatalf("refresh after the ids changed: %v", read)
+	}
+	if priv2.Rules[0].ID != "*100" || len(priv2.Rules[1].Raw) == 0 {
+		t.Errorf("private state after refresh: %+v", priv2)
+	}
+	cfg2 := []values{cfg[0], rule(spec, "chain", "input", "action", "drop", "protocol", "tcp", "comment", "b")}
+	f.log = nil
+	if _, _, err := r.apply(ctx, cfg2, r.plannedRules(cfg2, read), read, priv2); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.ids("/ip/firewall/filter"); !slices.Equal(got, []string{"*100", "*101"}) || slices.Equal(got, old) {
+		t.Errorf("ids after apply: %v", got)
+	}
+	for _, l := range f.log {
+		if strings.HasPrefix(l, "PUT") || strings.HasPrefix(l, "DELETE") {
+			t.Errorf("apply after the ids changed made %s", l)
+		}
+	}
+}
