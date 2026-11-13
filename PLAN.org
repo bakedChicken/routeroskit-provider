@@ -13,7 +13,7 @@ the three routers in nixos-config (r-dacha, r-ekb, r-vie). MPL-2.0. Private unti
 * Milestones
 | #  | Milestone                                                                                         | Done when                                                                                         | State   |
 |----+---------------------------------------------------------------------------------------------------+---------------------------------------------------------------------------------------------------+---------|
-| M0 | Skeleton: flake, Go module, licence, =nix flake check=, README.org                                | builds, checks pass                                                                               | todo    |
+| M0 | Skeleton: flake, Go module, licence, =nix flake check=, README.org                                | builds, checks pass                                                                               | done    |
 | M1 | Schema extractor: =/console/inspect= over REST to a normalised, versioned schema file             | 7.25 schema committed, extracted from CHR and read-only from r-dacha                              | todo    |
 | M2 | Test harness: CHR 7.25 booted in a NixOS VM test                                                  | a test logs in, sets a value, reads it back                                                       | todo    |
 | M3 | Provider core: REST client, generated resources, ordered tables as one resource, import           | plan, apply, empty re-plan and import on identity, IP addresses, firewall filter                  | todo    |
