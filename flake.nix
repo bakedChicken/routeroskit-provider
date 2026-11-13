@@ -25,7 +25,7 @@
           # OpenTofu ignores version 0.0.0 in a filesystem mirror.
           version = "0.1.0";
           src = ./.;
-          vendorHash = "sha256-PpaARkFJFzGri16yKav5Z2Yf0grltsRqM9G08J+IUm4=";
+          vendorHash = "sha256-la8L9uqtWfS6x3HGOctXiN6NwsSJeI5f9b6D06VEDIk=";
           subPackages = ["cmd/terraform-provider-rosform"];
           ldflags = ["-s" "-w" "-X main.version=0.1.0"];
           doCheck = false;
@@ -38,7 +38,7 @@
           pname = "rosform-schema";
           version = "0.0.0";
           src = ./.;
-          vendorHash = "sha256-PpaARkFJFzGri16yKav5Z2Yf0grltsRqM9G08J+IUm4=";
+          vendorHash = "sha256-la8L9uqtWfS6x3HGOctXiN6NwsSJeI5f9b6D06VEDIk=";
           subPackages = ["cmd/rosform-schema"];
           ldflags = ["-s" "-w"];
           doCheck = false;
@@ -49,7 +49,7 @@
           pname = "rosform-import";
           version = "0.0.0";
           src = ./.;
-          vendorHash = "sha256-PpaARkFJFzGri16yKav5Z2Yf0grltsRqM9G08J+IUm4=";
+          vendorHash = "sha256-la8L9uqtWfS6x3HGOctXiN6NwsSJeI5f9b6D06VEDIk=";
           subPackages = ["cmd/rosform-import"];
           ldflags = ["-s" "-w"];
           doCheck = false;
@@ -63,7 +63,7 @@
           pname = "rosform-go-test";
           version = "0.0.0";
           src = ./.;
-          vendorHash = "sha256-PpaARkFJFzGri16yKav5Z2Yf0grltsRqM9G08J+IUm4=";
+          vendorHash = "sha256-la8L9uqtWfS6x3HGOctXiN6NwsSJeI5f9b6D06VEDIk=";
           doCheck = true;
         };
 
