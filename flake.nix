@@ -10,7 +10,7 @@
   };
 
   outputs = inputs @ {flake-parts, ...}:
-    flake-parts.lib.mkFlake {inherit inputs;} {
+    flake-parts.lib.mkFlake {inherit inputs;} ({withSystem, ...}: {
       systems = ["aarch64-darwin" "x86_64-linux" "aarch64-linux"];
 
       imports = [inputs.treefmt-nix.flakeModule];
@@ -43,6 +43,8 @@
           doCheck = true;
         };
 
+        packages.chr-image = pkgs.callPackage ./nix/chr-image.nix {};
+
         treefmt = {
           projectRootFile = "flake.nix";
           programs.gofumpt.enable = true;
@@ -59,5 +61,16 @@
           ];
         };
       };
-    };
+
+      # NixOS VM tests need a Linux builder with kvm; they exist for x86_64-linux only.
+      flake.checks.x86_64-linux.chr = withSystem "x86_64-linux" ({
+        config,
+        pkgs,
+        ...
+      }:
+        import ./nix/tests/chr.nix {
+          inherit pkgs;
+          chrImage = config.packages.chr-image;
+        });
+    });
 }

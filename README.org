@@ -20,6 +20,58 @@ All tools come from the flake's dev shell (=go=, =gopls=, =tofu=, =golangci-lint
 =nix flake check= runs three checks: =build= (the provider package), =go-test= (=go test= over the
 module) and =treefmt= (gofumpt and alejandra report no changes).
 
+* CHR test harness
+Every RouterOS change is tested against MikroTik Cloud Hosted Router (CHR) 7.25 in a NixOS VM test. The
+image is fetched from =download.mikrotik.com= and runs on the free licence tier (1 Mbit/s per interface).
+
+| Path                  | Holds                                                                       |
+|-----------------------+-----------------------------------------------------------------------------|
+| =nix/chr-image.nix=   | the CHR 7.25 raw disk image (=packages.<system>.chr-image=)                 |
+| =nix/chr-test.nix=    | the harness: a function from a test script to a NixOS VM test with CHR      |
+| =nix/tests/chr.nix=   | M2 test: set =/system identity= over REST and read it back                  |
+
+** How CHR is provisioned
+CHR is not a NixOS machine. The test script starts it with the driver's =create_machine=: QEMU boots the
+image read-only from the Nix store (=snapshot=on=), its serial console is the driver's console channel,
+and =ether1= sits on the test VLAN 1 next to the NixOS node =client=. The factory image has an =admin=
+user with an empty password and forces a new password at the first login, so the harness logs in over
+the serial console the way an operator does: =admin= with the empty password, declines the licence
+text, sets the admin password, then in one console line gives =ether1= the address =192.168.1.10/24=,
+enables the =www= service (plain REST on port 80) and adds the full-access user =rosform=. The serial
+console needs neither an address nor credentials set beforehand, so it works on the unmodified image.
+
+The driver matches complete console lines only and RouterOS prompts end without a newline, so each step
+waits for the line before a prompt, pauses two seconds, types, and waits for the echo that completes the
+prompt line.
+
+CHR runs under TCG, not KVM: under KVM on the nested-virtualisation builder it stops after
+=Load system= and never reaches the login prompt. TCG reaches the prompt in about 15 seconds.
+
+** Writing a test
+=nix/chr-test.nix= takes ={pkgs, chrImage}= and returns a function of ={name, testScript, client ? {},
+nodes ? {}}=. =client= is an extra NixOS module for the client node (the provider and =tofu= in later
+milestones); =nodes= adds further NixOS nodes. The caller's =testScript= runs after CHR answers REST
+and can use:
+
+| Name                               | Is                                                              |
+|------------------------------------+-----------------------------------------------------------------|
+| =router=                           | the CHR machine (=send_console=, =wait_for_console_text=)       |
+| =client=                           | NixOS node on VLAN 1 with =curl= and =jq=                       |
+| =CHR_ADDRESS=, =CHR_URL=           | =192.168.1.10= and =http://192.168.1.10/rest=                   |
+| =CHR_USER=, =CHR_PASSWORD=         | the full-access test user                                       |
+| =CHR_ADMIN_PASSWORD=               | the admin password set at first login                           |
+| =chr_rest(method, path, body)=     | REST call with =curl= from =client=, returns the parsed JSON    |
+
+** Running it
+VM tests exist for =x86_64-linux= only, so =nix flake check= on the Mac does not run them. The Mac
+sends =x86_64-linux= builds to the dev VM builder (it has the =kvm= and =nixos-test= features):
+
+#+begin_src sh
+nix build -L .#checks.x86_64-linux.chr
+#+end_src
+
+On an =x86_64-linux= machine =nix flake check= runs it with the other checks.
+
 * Layout
 | Path                             | Holds                                                               |
 |----------------------------------+---------------------------------------------------------------------|
@@ -29,4 +81,5 @@ module) and =treefmt= (gofumpt and alejandra report no changes).
 | =schema=                         | committed schemas per RouterOS version (format in its README.org)   |
 | =internal/client=                | RouterOS REST client                                                |
 | =internal/provider=              | provider resources, generated from the schema                       |
+| =nix=                            | CHR image and the NixOS VM test harness                             |
 | =flake.nix=                      | package, dev shell, checks and formatter                            |
