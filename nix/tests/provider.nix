@@ -33,6 +33,9 @@ in
       '';
     };
     testScript = ''
+      import re
+
+
       def tofu(command, *args):
           """Run tofu in /work with the provider mirror; returns its output."""
           return client.succeed(
@@ -136,6 +139,21 @@ in
           tofu("apply", "-auto-approve")
           t.assertEqual(m3_addresses()["m3-a"][".id"], new[".id"])
           t.assertEqual([r[".id"] for r in static_filter()], [r[".id"] for r in filt])
+
+      with subtest("an update plans only the changed attribute"):
+          # Read-only attributes (actual_interface, invalid, ...) keep their values in the plan:
+          # a comment changes nothing else.
+          addresses["a"]["comment"] = "m3-a, changed"
+          write_config(resources(["ssh", "est", "invalid"]))
+          out = tofu("plan")
+          print(out)
+          t.assertIn("0 to add, 1 to change, 0 to destroy", out)
+          t.assertNotIn("known after apply", out)
+          changed = re.findall(r"^\s+~ (\w+)\s+=", out, re.MULTILINE)
+          t.assertEqual(changed, ["comment"])
+          tofu("apply", "-auto-approve")
+          t.assertEqual(sorted(m3_addresses()), ["m3-a, changed", "m3-b"])
+          assert_empty_plan()
 
       with subtest("import an address made outside tofu"):
           chr_rest("PUT", "ip/address", {"address": "10.10.2.1/24", "interface": "ether1", "comment": "m3-imported"})

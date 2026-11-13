@@ -173,6 +173,12 @@ router's value in place; it does not reset it. For a new item, unset properties 
 apply. Read-only properties are computed attributes of item resources and are left out of tables
 (counters would change the rules on every refresh).
 
+An update does not show read-only attributes as known after apply where it cannot change them:
+those an item has for its lifetime (=dynamic=, =default=, =builtin=, =default-name=) keep their
+value in every update, and all of them do when the update sets only =comment=. Their state then
+keeps the value until the next refresh reads the router's. Any other update plans them as known
+after apply (a new =address= changes =actual-interface=).
+
 RouterOS may print a value differently from how it was set (=protocol=6= prints as =tcp=). After an
 apply rosform records, in private state, what the router printed for each managed property; while
 the router still prints that, refresh keeps the configured spelling, so such a value does not show

@@ -592,6 +592,29 @@ func TestItemFixedByKey(t *testing.T) {
 	}
 }
 
+// TestKeepReadOnly: on an update, read-only properties keep their state value when the update
+// cannot change them, and are known after apply otherwise.
+func TestKeepReadOnly(t *testing.T) {
+	r := &itemResource{spec: specByType(t, "ip_address")}
+	state := config(r, "address", "10.0.0.1/24", "interface", "ether1", "comment", "a", "actual_interface", "ether1", "invalid", "false")
+	comment := config(r, "address", "10.0.0.1/24", "interface", "ether1", "comment", "b")
+	moved := config(r, "address", "10.0.0.1/24", "interface", "ether2", "comment", "a")
+	for _, c := range []struct {
+		name string
+		cfg  values
+		keep bool
+	}{
+		{"actual-interface", comment, true},
+		{"actual-interface", moved, false},
+		{"dynamic", moved, true},
+		{"invalid", config(r, "comment", "c"), true}, // nothing but the comment configured
+	} {
+		if got := (keepReadOnly{r.spec, c.name}).keep(c.cfg, state); got != c.keep {
+			t.Errorf("%s: keep %v, want %v", c.name, got, c.keep)
+		}
+	}
+}
+
 // TestTableIDsChange: rules removed and added again outside tofu with the same values (new ids,
 // as after an export, reset and import) are found again by the values recorded at the last
 // apply: refresh changes nothing, and the next apply sets the new items, adding nothing.

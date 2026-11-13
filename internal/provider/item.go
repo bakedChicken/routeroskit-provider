@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -84,7 +85,7 @@ func (r *itemResource) Schema(_ context.Context, _ resource.SchemaRequest, resp 
 		}
 	}
 	for _, p := range r.spec.Props {
-		attrs[p.Attr] = itemAttribute(p, r.isKey(p))
+		attrs[p.Attr] = itemAttribute(r.spec, p, r.isKey(p))
 	}
 	resp.Schema = schema.Schema{
 		Description: resourceDescription(r.spec),
@@ -124,9 +125,9 @@ func resourceDescription(s *menuSpec) string {
 
 // itemAttribute is the schema of one property of an item resource. Settable properties are
 // Optional and Computed: a property the configuration leaves out keeps the router's value (see
-// keepUnset); read-only properties are Computed. The key is optional because find may identify
-// the item instead; changing a configured key replaces the resource.
-func itemAttribute(p prop, key bool) schema.Attribute {
+// keepUnset); read-only properties are Computed, planned by keepReadOnly. The key is optional
+// because find may identify the item instead; changing a configured key replaces the resource.
+func itemAttribute(spec *menuSpec, p prop, key bool) schema.Attribute {
 	desc := "RouterOS property " + p.Name + "."
 	switch {
 	case key:
@@ -137,9 +138,9 @@ func itemAttribute(p prop, key bool) schema.Attribute {
 			PlanModifiers: []planmodifier.String{keepUnset{}, stringplanmodifier.RequiresReplaceIfConfigured()},
 		}
 	case !p.Settable && p.Bool:
-		return schema.BoolAttribute{Computed: true, Description: desc + " Read-only."}
+		return schema.BoolAttribute{Computed: true, Description: desc + " Read-only.", PlanModifiers: []planmodifier.Bool{keepReadOnly{spec, p.Name}}}
 	case !p.Settable:
-		return schema.StringAttribute{Computed: true, Sensitive: p.Sensitive, Description: desc + " Read-only."}
+		return schema.StringAttribute{Computed: true, Sensitive: p.Sensitive, Description: desc + " Read-only.", PlanModifiers: []planmodifier.String{keepReadOnly{spec, p.Name}}}
 	case p.Bool:
 		mods := []planmodifier.Bool{keepUnset{}}
 		if p.CreateOnly {
@@ -177,6 +178,69 @@ func (keepUnset) PlanModifyBool(_ context.Context, req planmodifier.BoolRequest,
 		return
 	}
 	resp.PlanValue = req.StateValue
+}
+
+// keepReadOnly plans the value in state for a read-only property on an update that cannot change
+// it, instead of "known after apply": always for the properties an item has for its lifetime
+// (dynamic, default, builtin, default-name), and for every read-only property when the update
+// sets only properties that change nothing else (comment). Apply then keeps the state's value
+// (state takes known planned values), and the next refresh reads the router's.
+type keepReadOnly struct {
+	spec *menuSpec
+	name string
+}
+
+// lifetimeProps are read-only properties fixed for an item's lifetime.
+var lifetimeProps = []string{"dynamic", "default", "builtin", "default-name"}
+
+// inertProps are settable properties whose change changes no other value of the item.
+var inertProps = []string{"comment"}
+
+func (keepReadOnly) Description(context.Context) string {
+	return "A read-only property that the update cannot change keeps the value in state."
+}
+
+func (k keepReadOnly) MarkdownDescription(ctx context.Context) string { return k.Description(ctx) }
+
+// keep reports whether the update from state to cfg leaves the property's value as it is.
+func (k keepReadOnly) keep(cfg, state values) bool {
+	if slices.Contains(lifetimeProps, k.name) {
+		return true
+	}
+	for _, p := range k.spec.settable() {
+		v := cfg[p.Attr]
+		if !managed(v) || slices.Contains(inertProps, p.Name) {
+			continue
+		}
+		if v.IsUnknown() || !v.Equal(state[p.Attr]) {
+			return false
+		}
+	}
+	return true
+}
+
+func (k keepReadOnly) plan(ctx context.Context, cfgG, stateG getter, planned attr.Value, stateRaw bool) bool {
+	if !stateRaw || !planned.IsUnknown() {
+		return false
+	}
+	cfg, d := readObject(ctx, cfgG)
+	if d.HasError() {
+		return false
+	}
+	state, d := readObject(ctx, stateG)
+	return !d.HasError() && k.keep(cfg, state)
+}
+
+func (k keepReadOnly) PlanModifyString(ctx context.Context, req planmodifier.StringRequest, resp *planmodifier.StringResponse) {
+	if k.plan(ctx, req.Config, req.State, req.PlanValue, !req.State.Raw.IsNull() && !req.Plan.Raw.IsNull()) {
+		resp.PlanValue = req.StateValue
+	}
+}
+
+func (k keepReadOnly) PlanModifyBool(ctx context.Context, req planmodifier.BoolRequest, resp *planmodifier.BoolResponse) {
+	if k.plan(ctx, req.Config, req.State, req.PlanValue, !req.State.Raw.IsNull() && !req.Plan.Raw.IsNull()) {
+		resp.PlanValue = req.StateValue
+	}
 }
 
 // ValidateConfig requires the key or find on list and fixed items.
