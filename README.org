@@ -305,7 +305,7 @@ ports (ether1 to ether5 like home-router, ether6 on the test network) and import
 2. the module renders through the bridge (=nix-instantiate= on the client) to =main.tf.json=, and
    =tofu plan= shows only imports, one per import block; after =tofu apply= the plan is empty;
 3. the test edits =router.nix=: the first two =ip.firewall.filter= rules swap places, the address
-   on =vlan22= moves to =172.16.23.1/24=, =vlan20='s comment changes. The plan is three in-place
+   on =vlan22= moves to =10.0.23.1/24=, =vlan20='s comment changes. The plan is three in-place
    updates; after the apply the rules kept their =.id=s (moved, not re-added), the router holds the
    new values, and the plan is empty;
 4. CHR reboots (the harness starts it with =allow_reboot=); the plan is still empty.

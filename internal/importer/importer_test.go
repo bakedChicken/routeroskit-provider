@@ -139,7 +139,7 @@ func TestImportHomeRouter(t *testing.T) {
 		"rosform_ip_firewall_filter.this":           "/ip/firewall/filter",
 		"rosform_system_identity.this":              ".",
 		"rosform_interface_vlan.vlan20":             "vlan20",
-		"rosform_ip_address.OMITTED_7F3C13":       `{"address":"10.255.0.2/30","comment":"OMITTED_7F3C13","interface":"OMITTED_7F3C13","network":"10.255.0.0"}`,
+		"rosform_ip_address.OMITTED_7F3C13":       `{"address":"192.0.2.22/30","comment":"OMITTED_7F3C13","interface":"OMITTED_7F3C13","network":"192.0.2.21"}`,
 	} {
 		if ids[to] != id {
 			t.Errorf("import %s: id %q, want %q", to, ids[to], id)

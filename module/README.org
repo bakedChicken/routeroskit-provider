@@ -39,7 +39,7 @@ properties are not options; every other property is an option that defaults to =
 | Menu kind (schema)  | Option                                    | Example                                                  |
 |---------------------+-------------------------------------------+----------------------------------------------------------|
 | =singleton=         | submodule of properties                   | =ip.dns.allow-remote-requests = true;=                   |
-| =list=              | attrs of entries, keys chosen by the user | =ip.address.lan = { address = "172.16.20.1/24"; interface = "vlan20"; };= |
+| =list=              | attrs of entries, keys chosen by the user | =ip.address.lan = { address = "192.0.2.13/24"; interface = "vlan20"; };= |
 | =list=, =ordered=   | list of entries; the order is kept        | =ip.firewall.filter = [ { chain = "input"; action = "accept"; } ];= |
 | =fixed=             | attrs of entries keyed by the item's key  | =ip.service.telnet.disabled = true;=                     |
 | =none=, =path=      | namespace for child menus                 | =ip.firewall=                                            |
@@ -125,9 +125,9 @@ Deterministic RouterOS commands, one per line, after a =# rosform: RouterOS <ver
 
 #+begin_src
 /system identity set name=MikroTik
-/interface wifi set [ find default-name=wifi1 ] channel=5Ghz_AX name=WLAN20_Primary_5GHz
+/interface wifi set [ find default-name=wifi1 ] channel=5Ghz_AX name=wlan-5ghz
 /ip service set telnet disabled=yes
-/ip address add address=172.16.20.1/24 comment="Primary LAN" interface=vlan20
+/ip address add address=192.0.2.13/24 comment="Primary LAN" interface=vlan20
 /ip firewall filter add action=accept chain=input protocol=icmp
 #+end_src
 
@@ -154,12 +154,12 @@ Deterministic RouterOS commands, one per line, after a =# rosform: RouterOS <ver
      "properties": {"disabled": "yes"}}]},
   {"path": "/interface/wifi", "kind": "list", "ordered": false, "entries": [
     {"key": "wifi1", "identity": {"by": "find", "where": {"default-name": "wifi1"}}, "create": false,
-     "properties": {"name": "WLAN20_Primary_5GHz"}},
+     "properties": {"name": "wlan-5ghz"}},
     {"key": "guest", "identity": {"by": "name", "value": "guest"}, "create": true,
-     "properties": {"name": "guest", "master-interface": "WLAN20_Primary_5GHz"}}]},
+     "properties": {"name": "guest", "master-interface": "wlan-5ghz"}}]},
   {"path": "/ip/address", "kind": "list", "ordered": false, "entries": [
     {"key": "lan", "identity": {"by": "values"}, "create": true,
-     "properties": {"address": "172.16.20.1/24", "comment": "Primary LAN", "interface": "vlan20"}}]},
+     "properties": {"address": "192.0.2.13/24", "comment": "Primary LAN", "interface": "vlan20"}}]},
   {"path": "/ip/firewall/filter", "kind": "list", "ordered": true, "entries": [
     {"identity": {"by": "position", "value": 0}, "create": true,
      "properties": {"action": "accept", "chain": "input", "protocol": "icmp"}}]}]}

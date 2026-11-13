@@ -129,9 +129,9 @@ in
           first = model.index("    }\n", start) + 6
           second = model.index("    }\n", first) + 6
           model = model[:start] + model[first:second] + model[start:first] + model[second:]
-          old = 'address = "172.16.22.1/24";\n    interface = "vlan22";\n    network = "172.16.22.0";'
+          old = 'address = "192.0.2.17/24";\n    interface = "vlan22";\n    network = "192.0.2.16";'
           t.assertIn(old, model)
-          model = model.replace(old, 'address = "172.16.23.1/24";\n    interface = "vlan22";\n    network = "172.16.23.0";')
+          model = model.replace(old, 'address = "10.0.23.1/24";\n    interface = "vlan22";\n    network = "10.0.23.0";')
           t.assertIn('comment = "Primary Network";', model)
           model = model.replace('comment = "Primary Network";', 'comment = "Primary network, changed";')
           put_file("/work/router.nix", model)
@@ -142,7 +142,7 @@ in
           filt = static("ip/firewall/filter")
           t.assertEqual([r[".id"] for r in filt], [ids[1], ids[0]] + ids[2:])
           t.assertEqual(filt[0]["comment"], "defconf: drop invalid")
-          t.assertEqual([a["address"] for a in static("ip/address") if a["interface"] == "vlan22"], ["172.16.23.1/24"])
+          t.assertEqual([a["address"] for a in static("ip/address") if a["interface"] == "vlan22"], ["10.0.23.1/24"])
           t.assertEqual([v["comment"] for v in static("interface/vlan") if v["name"] == "vlan20"], ["Primary network, changed"])
           assert_empty_plan()
 

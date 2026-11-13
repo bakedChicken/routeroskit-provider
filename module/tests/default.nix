@@ -110,7 +110,7 @@ in {
       (eval [
         {
           ip.address.lan = {
-            address = "172.16.20.1/24";
+            address = "192.0.2.13/24";
             interface = "vlan20";
             comment = "Primary LAN";
           };
@@ -123,7 +123,7 @@ in {
       .rsc;
     expected = ''
       # rosform: RouterOS 7.25
-      /ip address add address=172.16.20.1/24 comment="Primary LAN" interface=vlan20
+      /ip address add address=192.0.2.13/24 comment="Primary LAN" interface=vlan20
       /ip address add address=198.51.100.2/30 interface=ether1
     '';
   };
@@ -289,11 +289,11 @@ in {
   # (b) Bad values fail evaluation with the option and the expected type in the message.
   testBadIPv4 = failsWith "ip\\.address\\.lan\\.address.*is not of type.*RouterOS ipv4" {
     ip.address.lan = {
-      address = "172.16.20.300/24";
+      address = "10.0.20.300/24";
       interface = "vlan20";
     };
   };
-  testBadIPv4Prefix = fails {ip.address.lan.address = "172.16.20.1/33";};
+  testBadIPv4Prefix = fails {ip.address.lan.address = "192.0.2.13/33";};
   testBadIPv6 = failsWith "is not of type.*RouterOS ipv6-prefix" {
     ipv6.firewall.address-list.x = {
       address = "fd71::1::2/64";
