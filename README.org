@@ -29,6 +29,7 @@ image is fetched from =download.mikrotik.com= and runs on the free licence tier 
 | =nix/chr-image.nix=   | the CHR 7.25 raw disk image (=packages.<system>.chr-image=)                 |
 | =nix/chr-test.nix=    | the harness: a function from a test script to a NixOS VM test with CHR      |
 | =nix/tests/chr.nix=   | M2 test: set =/system identity= over REST and read it back                  |
+| =nix/tests/schema.nix= | M1 test: extract the schema from CHR over REST, compare with r-dacha's (=schema/README.org=) |
 
 ** How CHR is provisioned
 CHR is not a NixOS machine. The test script starts it with the driver's =create_machine=: QEMU boots the
@@ -68,6 +69,7 @@ sends =x86_64-linux= builds to the dev VM builder (it has the =kvm= and =nixos-t
 
 #+begin_src sh
 nix build -L .#checks.x86_64-linux.chr
+nix build -L .#checks.x86_64-linux.schema   # writes the CHR recording and schema to result/
 #+end_src
 
 On an =x86_64-linux= machine =nix flake check= runs it with the other checks.
