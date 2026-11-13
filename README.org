@@ -29,6 +29,7 @@ image is fetched from =download.mikrotik.com= and runs on the free licence tier 
 | =nix/chr-image.nix=   | the CHR 7.25 raw disk image (=packages.<system>.chr-image=)                 |
 | =nix/chr-test.nix=    | the harness: a function from a test script to a NixOS VM test with CHR      |
 | =nix/tests/chr.nix=   | M2 test: set =/system identity= over REST and read it back                  |
+| =nix/tests/provider.nix= | M3 test: OpenTofu with the provider against CHR                          |
 | =nix/tests/schema.nix= | M1 test: extract the schema from CHR over REST, compare with r-dacha's (=schema/README.org=) |
 
 ** How CHR is provisioned
@@ -74,10 +75,81 @@ nix build -L .#checks.x86_64-linux.schema   # writes the CHR recording and schem
 
 On an =x86_64-linux= machine =nix flake check= runs it with the other checks.
 
+* Provider
+=cmd/terraform-provider-rosform= serves the provider =bakedchicken/rosform=. Its resource types are
+generated when the provider starts, from the schema embedded in the binary
+(=schema/routeros-7.25.json=): the type name is the menu path with =/= and =-= as =_=
+(=/ip/firewall/filter= is =rosform_ip_firewall_filter=), and a property's attribute name is its
+RouterOS name the same way (=dst-port= is =dst_port=; a leading digit gets =p=, Terraform's reserved
+names and =id= get =ros_=). Every value is a string as RouterOS prints it, except yes/no properties,
+which are bools. RouterOS validates values; the schema's types are not enforced.
+
+#+begin_src hcl
+provider "rosform" {
+  url      = "https://192.0.2.1" # or ROSFORM_URL; REST is under /rest
+  username = "admin"             # or ROSFORM_USERNAME
+  password_file = "/run/secrets/router" # or password, ROSFORM_PASSWORD, ROSFORM_PASSWORD_FILE
+  insecure = true                # self-signed router certificate
+  timeout  = "30s"               # per request; reads are retried twice, writes never
+}
+#+end_src
+
+| Menu kind (schema)        | Resource                                                     | Destroy                    | Import id             |
+|---------------------------+--------------------------------------------------------------+----------------------------+-----------------------|
+| =singleton=               | sets the menu's properties (=rosform_system_identity=)       | no-op: values stay         | =.=                   |
+| =list=                    | one item, found by its key (=rosform_ip_address=)            | removes the item           | the key's value       |
+| =fixed=                   | one existing item, found by its key; create adopts it        | no-op: the item stays      | the key's value       |
+| =list= with =ordered=     | the whole table as an ordered =rules= list                   | removes every static item  | the menu path         |
+
+Menus of kind =none=, and list and fixed menus without a key, get no resource.
+
+** Keys
+An item of a list menu is found by its key, never by =.id= (ids change across reboots). The key is
+=name= when =add= takes it, else =comment=, which is then required (=rosform_ip_address= is keyed by
+=comment=). Fixed menus use =name= or =comment= the same way. The key must be unique among the
+menu's static items; changing it replaces the resource. Dynamic items (=dynamic=true=) are never
+candidates.
+
+** Properties not in the configuration are not managed
+Settable properties are optional and computed. A property the configuration sets is managed: plan
+shows a change when the router differs. A property the configuration leaves out is not managed:
+rosform never sends it, the plan keeps whatever state holds, and refresh copies the router's value
+into state. Removing a property from the configuration therefore stops managing it and leaves the
+router's value in place; it does not reset it. For a new item, unset properties are known after
+apply. Read-only properties are computed attributes of item resources and are left out of tables
+(counters would change the rules on every refresh).
+
+RouterOS may print a value differently from how it was set (=protocol=6= prints as =tcp=). After an
+apply rosform records, in private state, what the router printed for each managed property; while
+the router still prints that, refresh keeps the configured spelling, so such a value does not show
+as a change. Any other value the router prints is drift and plans a change. Write-only properties
+(passwords) are recorded as not printed and so keep their configured value.
+
+** Ordered tables
+A menu with =move= (=/ip/firewall/filter=, =/ip/firewall/nat=, =/queue/simple=, ...) is one resource
+whose =rules= list is the table's static items, in order. Apply makes the router equal the list: it
+removes static items that are not in it (also ones added outside tofu), sets changed items, adds new
+ones at the end and then moves items until the order matches. Dynamic items are not read or touched.
+
+Rules have no id in the configuration, so each configured rule is matched to a rule in state:
+first by content (the state rule has every value the configured rule sets; rules that set more
+properties match first), then by an equal =comment=, which updates the rule in place and keeps its
+counters. A rule that matches neither is added, and unmatched state rules are removed. Reordering
+the list only moves items. Through private state each state rule knows its router =.id=; if the ids
+changed (a reboot), refresh finds the items again by the values recorded at the last apply.
+
+** Testing
+=go test ./internal/client ./internal/provider= tests the REST client against =httptest= and the
+resource logic (matching, reconcile, refresh) against a fake RouterOS; it also serves the provider
+over the plugin protocol so the framework validates every generated resource schema.
+=nix/tests/provider.nix= (=checks.x86_64-linux.provider=) runs OpenTofu with the provider from a
+filesystem mirror against CHR: identity, two addresses and three filter rules, empty re-plan,
+reorder, import of an address made over REST, destroy.
+
 * Layout
 | Path                             | Holds                                                               |
 |----------------------------------+---------------------------------------------------------------------|
-| =cmd/terraform-provider-rosform= | provider binary (a stub until M3)                                   |
+| =cmd/terraform-provider-rosform= | provider binary                                                     |
 | =cmd/rosform-schema=             | schema extractor: records =/console/inspect= and builds the schema  |
 | =internal/schema=                | =/console/inspect= extractor and the normalised, versioned schema   |
 | =schema=                         | committed schemas per RouterOS version (format in its README.org)   |
