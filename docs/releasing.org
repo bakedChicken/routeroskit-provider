@@ -1,0 +1,59 @@
+#+title: Releasing
+
+A release is a git tag =v<version>= and, on GitHub, a release holding the provider archives in the
+layout the OpenTofu and Terraform registries read. The registries index the GitHub release; they
+need its =SHA256SUMS= signed with a GPG key whose public half is registered with them.
+
+* The archives
+=nix build .#release= cross-compiles the provider with Go for four targets and writes:
+
+| File                                                  | Holds                                                        |
+|-------------------------------------------------------+--------------------------------------------------------------|
+| =terraform-provider-rosform_<v>_linux_amd64.zip=      | =terraform-provider-rosform_v<v>=                            |
+| =terraform-provider-rosform_<v>_linux_arm64.zip=      |                                                              |
+| =terraform-provider-rosform_<v>_darwin_amd64.zip=     |                                                              |
+| =terraform-provider-rosform_<v>_darwin_arm64.zip=     |                                                              |
+| =terraform-provider-rosform_<v>_manifest.json=        | plugin protocol 6.0                                          |
+| =terraform-provider-rosform_<v>_SHA256SUMS=           | SHA-256 of the zips and the manifest                         |
+
+The build is reproducible: no cgo, =-trimpath=, fixed timestamps in the zips. It is part of
+=nix flake check= (=checks.<system>.release=). The version is =version= in =flake.nix=.
+
+* Steps
+1. Update =CHANGELOG.org=: move /Unreleased/ under the new version with the date, and set
+   =version= in =flake.nix=.
+2. Run =nix flake check= and the VM checks (=README.org=, /Running it/) on an =x86_64-linux=
+   builder.
+3. Commit, tag =v<version>= and push the tag. =.github/workflows/release.yml= builds
+   =.#release= and creates a /draft/ GitHub release with the six files.
+4. Sign =SHA256SUMS= (below) and upload =terraform-provider-rosform_<v>_SHA256SUMS.sig= to the
+   draft.
+5. Publish the draft. The registries pick the release up (Terraform's on the next webhook, the
+   OpenTofu registry from its provider index).
+
+* Signing (manual)
+Signing stays on the maintainer's machine; CI holds no key. With a GPG key (RSA or DSA; the
+Terraform registry does not accept ECC keys):
+
+#+begin_src sh
+gh release download v0.1.0 --pattern '*_SHA256SUMS'
+gpg --detach-sign --local-user <key id> terraform-provider-rosform_0.1.0_SHA256SUMS
+gh release upload v0.1.0 terraform-provider-rosform_0.1.0_SHA256SUMS.sig
+#+end_src
+
+Check it before publishing: =gpg --verify terraform-provider-rosform_0.1.0_SHA256SUMS.sig= and
+=sha256sum -c terraform-provider-rosform_0.1.0_SHA256SUMS= in a directory with the release files.
+
+* Registering
+- OpenTofu: submit the provider (=bakedchicken/rosform=) and the GPG public key through the
+  =opentofu/registry= repository's provider and key submission issues.
+- Terraform: sign in to registry.terraform.io with the GitHub account that owns the repository,
+  add the GPG public key under the namespace's signing keys, and publish the repository as a
+  provider.
+
+Both registries find a provider =<namespace>/rosform= in the public GitHub repository
+=<namespace>/terraform-provider-rosform=; a repository named =rosform= is not found.
+
+The provider's address, =bakedchicken/rosform=, is set in
+=cmd/terraform-provider-rosform/main.go=, =module/bridge.nix=, the VM tests and these docs;
+publishing under another namespace means changing all of them (=git grep bakedchicken=).

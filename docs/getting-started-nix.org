@@ -1,0 +1,116 @@
+#+title: Getting started with Nix
+
+The rosform Nix module describes a router as Nix options generated from the RouterOS schema: a bad
+value fails evaluation with the option path and what it takes. A configuration renders two ways:
+
+- =tofuJson=: OpenTofu configuration (=main.tf.json=) for the provider, which reconciles the router
+  with plan and apply. This is the bridge, and the way to manage a configured router.
+- =rsc=: a RouterOS script that sets up a router with none of the configured items, such as a
+  factory CHR or a router after =/system reset-configuration no-defaults=yes=.
+
+The flake below is =examples/nix=.
+
+* A flake with rosform as an input
+#+begin_src nix
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    rosform.url = "github:bakedChicken/rosform";
+    rosform.inputs.nixpkgs.follows = "nixpkgs";
+  };
+
+  outputs = {nixpkgs, rosform, ...}: let
+    router = rosform.lib.evalRouter {
+      schema = "${rosform}/schema/routeros-7.25.json";
+      modules = [./router.nix];
+    };
+    systems = ["x86_64-linux" "aarch64-linux" "aarch64-darwin" "x86_64-darwin"];
+  in {
+    packages = nixpkgs.lib.genAttrs systems (system: let
+      pkgs = nixpkgs.legacyPackages.${system};
+    in {
+      main-tf-json = pkgs.writeText "main.tf.json" router.tofuJson;
+      router-rsc = pkgs.writeText "router.rsc" router.rsc;
+    });
+  };
+}
+#+end_src
+
+=evalRouter= returns =config=, =options=, =rsc=, =json= and =desired= (the desired-state document),
+=tofu= and =tofuJson=. Modules receive =rosform= as an argument, with =rosform.raw= and
+=rosform.unset= ([[file:escape-hatches.org][Unset and raw values]]).
+
+* The router module
+Every menu path is an option path: =/ip/firewall/filter= is =ip.firewall.filter=, and every
+settable property an option of the same name.
+
+#+begin_src nix
+{rosform, ...}: {
+  # The provider block of main.tf.json; the password is read by tofu, never by Nix.
+  rosform.provider = {
+    url = "https://192.168.88.1";
+    username = "rosform";
+    password_file = "/run/secrets/router";
+    insecure = true;
+  };
+
+  system.identity.name = "edge-1";                # a singleton menu: its properties
+
+  interface.bridge.bridge-lan.comment = "LAN";    # a named list: attrs keyed by name
+
+  ip.address.lan = {                              # a list without names: the key is a label
+    address = "192.168.88.1/24";
+    interface = "bridge-lan";
+  };
+
+  ip.service.telnet.disabled = true;              # a fixed menu: keyed by the item's name
+
+  ip.firewall.filter = [                          # an ordered menu: a list, order kept
+    { chain = "input"; action = "accept"; connection-state = ["established" "related" "untracked"]; }
+    { chain = "input"; action = "drop"; connection-state = "invalid"; }
+    { chain = "input"; action = "accept"; in-interface = "bridge-lan"; }
+    { chain = "input"; action = "drop"; }
+  ];
+}
+#+end_src
+
+Values are Nix bools, ints, strings, or lists of these where RouterOS takes several. Integers,
+enums, durations, addresses and MACs are checked against the schema:
+
+#+begin_example
+error: A definition for option `interface.vlan.v.vlan-id' is not of type `null or (RouterOS int 1..4094)'.
+#+end_example
+
+Where a menu has both items and child menus, the children sit next to the items
+(=interface.wifi.channel= is the menu, =interface.wifi.wifi1= an item); where the parent cannot
+hold a child it is written as ="parent/child"= (=interface.bridge."port/mst-override"=).
+=module/README.org= has the full rules, including dotted properties such as
+=interface.wifi.wifi1."configuration.mode"=.
+
+* Apply through the provider
+The provider must be installed for tofu ([[file:getting-started-opentofu.org][Getting started with OpenTofu]], /Install the provider/).
+
+#+begin_src sh
+nix build .#main-tf-json
+cp result main.tf.json          # a copy: tofu writes next to it
+tofu init
+tofu plan
+tofu apply
+#+end_src
+
+Resource names come from the entry keys (=ip.address.lan= is =rosform_ip_address.lan=); singletons
+and ordered tables are =this=. Keep the state (=terraform.tfstate=) next to =main.tf.json=, or
+configure a backend in another =.tf.json= file in the same directory.
+
+* Or render a script
+#+begin_src sh
+nix build .#router-rsc
+#+end_src
+
+The script adds every item and sets every property in the order RouterOS's own =/export= uses, so
+=/import= on a router without these items reproduces the configuration. It never removes or moves
+items; reconciling a configured router is the provider's job.
+
+* Next
+- An existing router as a module, without writing it by hand: [[file:adopting-a-router.org][Adopting an existing router]].
+- How entries are found on the router: [[file:identity.org][Identity and keys]].

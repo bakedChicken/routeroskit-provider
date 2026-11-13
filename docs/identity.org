@@ -1,0 +1,85 @@
+#+title: Identity and keys
+
+Every apply has to find each configured item on the router again. RouterOS's own item id (=.id=,
+such as =*1A=) changes across reboots and when an item is removed and added, so rosform never uses
+it as an item's identity. The identity follows from the menu's kind:
+
+| Menu                                          | Identity    | Found by                                          | Provider import id         |
+|-----------------------------------------------+-------------+---------------------------------------------------+----------------------------|
+| singleton (=/system/identity=)                | —           | the menu                                          | =.=                        |
+| list whose =add= takes =name=                 | =name=      | the name                                          | the name                   |
+| list without a name (=/ip/address=)           | values      | the values it was created or imported with        | JSON of values             |
+| fixed (=/ip/service=, =/interface/ethernet=)  | key         | =name=, or the read-only property named after the menu | the key               |
+| any list or fixed item with =find=            | =find=      | the =find= properties; set only                   | ={"find": {...}}=          |
+| ordered list (=/ip/firewall/filter=)          | position    | content, then comment, within one table resource  | the menu path              |
+
+* By name
+Items of named lists and fixed menus are found by name. The name must be unique among the menu's
+non-dynamic items. Changing it replaces the item; to rename an item that exists already (a
+built-in one), select it with =find= and set =name=.
+
+Fixed menus without a =name= are keyed by the read-only property named after the menu:
+=/queue/interface= items by =interface= (=queue.interface.ether1=), =/system/resource/irq= by =irq=.
+Fixed menus with no such key get no resource; the [[file:resources/index.org][resource reference]] lists them.
+
+* By values
+Items without a name (=/ip/address=, =/interface/list/member=, =/ip/firewall/address-list=) are
+added, and the provider keeps their =.id= in private state together with the values RouterOS
+printed for the configured properties. Refresh finds the item by that =.id=; if the item there no
+longer has those values and exactly one other item has them (the ids changed after a reboot, or
+the item was removed and added again), it follows that item. Changing a value sets it in place.
+
+In the Nix module the attribute name of such an entry (=ip.address.lan=) is a label only; it is
+never written to the router.
+
+* By find: built-in and default items
+Some items exist on every router and can only be changed, never added or removed: the wifi radios
+(=default-name=wifi1=), the default IPsec profile and policy template (=default=yes=), the =main=
+VRF. =find= selects such an item by readable properties:
+
+#+begin_src hcl
+resource "rosform_interface_wifi" "radio5" {
+  find = { "default-name" = "wifi1" }
+  name = "wlan-5ghz"
+}
+#+end_src
+
+#+begin_src nix
+interface.wifi.radio5 = {
+  find.default-name = "wifi1";
+  name = "wlan-5ghz";
+};
+ip.ipsec.profile.default.find.default = true;
+#+end_src
+
+Values compare as RouterOS prints them, with =yes=/=true= and =no=/=false= equal. Create adopts
+the item and sets the configured properties; destroy leaves it. With =find=, =name= is optional
+and may be set to rename the item.
+
+Built-in items are never added or removed even without =find=: a named resource whose item is
+built-in (=default=, =builtin= or =default-name=) adopts it on create and leaves it on destroy.
+
+* Ordered tables
+Menus with =move= (firewall filter, NAT and mangle, routing filters, bridge ports, simple queues,
+WireGuard peers, ...) are one resource each, whose =rules= list is the table's static items in
+order. Apply makes the router equal the list: it removes static items that are not in it (also
+ones added outside rosform), sets changed items, adds new ones and moves items until the order
+matches. Dynamic items are not touched.
+
+Rules have no id in the configuration. Each configured rule is matched to a rule in state first by
+content (the state rule has every value the configured rule sets; rules that set more properties
+match first), then by an equal =comment=, which updates the rule in place and keeps its counters.
+A rule that matches neither is added, unmatched state rules are removed, and reordering the list
+only moves items. Giving rules a =comment= makes edits update in place.
+
+A built-in item of an ordered menu (the IPsec policy template) is a rule with =find=: apply sets it
+and moves it to its place; destroy leaves it. Built-in items no rule selects stay where they are.
+
+* Changing identities
+| Change                                   | Effect                                                  |
+|------------------------------------------+---------------------------------------------------------|
+| rename a named item                      | the old item is removed, a new one added                |
+| change a value of an item without a name | set in place                                            |
+| change =find=                            | a different item is adopted; the old one is left alone   |
+| reorder table rules                      | items move; none are removed or added                   |
+| change a create-only property            | the item is replaced (the reference marks them)         |

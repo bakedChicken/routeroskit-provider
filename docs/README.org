@@ -1,0 +1,29 @@
+#+title: rosform documentation
+
+rosform manages MikroTik RouterOS declaratively. Its resources and options are generated from the
+command tree RouterOS publishes through =/console/inspect=, so every menu the schema knows is
+covered without hand-written resource code. There are three ways in:
+
+| You have                                    | Start with                                                   |
+|---------------------------------------------+--------------------------------------------------------------|
+| OpenTofu or Terraform                       | [[file:getting-started-opentofu.org][Getting started with OpenTofu]]: the provider alone          |
+| Nix                                         | [[file:getting-started-nix.org][Getting started with Nix]]: the module, rendered for the provider |
+| a router that is already configured         | [[file:adopting-a-router.org][Adopting an existing router]]: import it whole, plan empty     |
+
+| Reference                                   |                                                              |
+|---------------------------------------------+--------------------------------------------------------------|
+| [[file:resources/index.org][Resources]]                                   | every resource and attribute, generated from the schema      |
+| [[file:identity.org][Identity and keys]]                           | how an item in the configuration is found on the router      |
+| [[file:escape-hatches.org][Unset and raw values]]                        | =unset=, =rosform.unset= and =rosform.raw=                   |
+| [[file:routeros-versions.org][RouterOS versions]]                           | what is supported and how a version is added                 |
+| [[file:releasing.org][Releasing]]                                   | release archives, signing, the registries                    |
+
+The design notes for contributors are in the repository's =README.org=, =module/README.org= and
+=schema/README.org=. Changes per release are in =CHANGELOG.org=.
+
+* Before you apply
+rosform writes to a live router. Run =tofu plan= and read it before every apply, keep a RouterOS
+backup (=/system backup save=, =/export file=...), and keep a way in that does not depend on the
+configuration you are changing (the serial console, MAC Winbox, or =safe-mode=). Try a new
+configuration on a CHR first: the repository's tests boot CHR in a NixOS VM, and a CHR image runs
+in any hypervisor.
