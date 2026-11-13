@@ -4,7 +4,7 @@
 # test copies to $out:
 #   chr-7.25.txt             the recording
 #   routeros-7.25-chr.json   the schema built from it, every menu with source chr
-#   diff-home-router.txt         what the schema built from home-router's recordings has and CHR lacks or
+#   diff-home-router.txt     what the schema built from home-router's recordings has and CHR lacks or
 #                            has otherwise ("!" missing, "~" missing but merged from home-router)
 # It fails when REST stops answering after the syntax requests tikoci/restraml skips, when CHR lacks
 # a menu, command or property home-router has that the committed schema does not take from home-router,
