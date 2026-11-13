@@ -476,4 +476,14 @@ in {
     expectedError.type = "ThrownError";
     expectedError.msg = "entry keys give the same resource name a_b";
   };
+
+  # rosform-import's module of r-dacha (internal/importer's TestImportRDacha) evaluates, and the
+  # bridge makes exactly the resources its import blocks adopt.
+  testImportedRDachaMatchesImports = let
+    tofu = (eval [./r-dacha.imported.nix]).tofu;
+    addresses = lib.concatLists (lib.mapAttrsToList (t: rs: map (n: "${t}.${n}") (builtins.attrNames rs)) tofu.resource);
+  in {
+    expr = lib.sort (a: b: a < b) addresses;
+    expected = lib.sort (a: b: a < b) (map (i: i.to) (builtins.fromJSON (builtins.readFile ./r-dacha.imports.tf.json)).import);
+  };
 }

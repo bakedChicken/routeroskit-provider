@@ -164,11 +164,52 @@ over the plugin protocol so the framework validates every generated resource sch
 filesystem mirror against CHR: identity, two addresses and three filter rules, empty re-plan,
 reorder, import of an address made over REST, destroy.
 
+* Whole-router import
+=cmd/rosform-import= reads a live router and writes its configuration as a module (=module/=) and
+as OpenTofu import blocks that adopt every item into state, so the first plan of an existing
+router shows no changes:
+
+#+begin_src sh
+ROSFORM_PASSWORD_FILE=/run/secrets/router rosform-import -url https://192.0.2.1 -insecure \
+  -username admin -nix router.nix -imports imports.tf.json
+# then, next to the bridge's main.tf.json:
+tofu plan   # N to import, 0 to add, 0 to change, 0 to destroy
+tofu apply  # imports; afterwards the import blocks can go
+#+end_src
+
+It only reads. The router writes a terse =/export= to a file, which is read over REST
+(=/file/read=) and removed; the export says which properties differ from the defaults, REST gives
+their values as RouterOS prints them (what the provider compares). For every =add= and =set= line
+of a menu the provider has a resource for:
+
+| Item                                   | Module entry                                      | Import id                     |
+|----------------------------------------+---------------------------------------------------+-------------------------------|
+| singleton                              | its properties                                    | =.=                           |
+| named item                             | =<menu>.<name>=                                   | the name                      |
+| fixed item                             | =<menu>.<name>= (=find.default-name= if renamed)  | the name, or JSON with find   |
+| built-in item (=set [ find ... ]=)     | =<menu>.<name or default>= with =find=           | ={"find": {...}}=            |
+| item without a name                    | =<menu>.<comment or values>=                      | JSON of values that select it |
+| rule of an ordered menu                | an element of the =<menu>= list, in router order  | the menu path                 |
+
+Sensitive values (passwords, keys) are not exported and so not imported: the provider leaves them
+unmanaged until the module sets them. Values the module's types cannot take as RouterOS prints
+them (an empty value of a typed property) are written as =rosform.raw=. The command prints, per
+menu, how many entries it imported or why it skipped the menu, and every line it could not use
+(a property written as unset, =!name=, stays unmanaged). =-export file.rsc= reads a saved terse
+export instead of exporting on the router.
+
+=internal/importer='s =TestImportRDacha= imports r-dacha's whole export, LTE, wifi radios and the
+switch chip included, from a fake router that prints its items; the result is committed as
+=module/tests/r-dacha.imported.nix= and =r-dacha.imports.tf.json=, and the module's tests check
+that the bridge makes exactly the resources those import blocks adopt.
+
 * Layout
 | Path                             | Holds                                                               |
 |----------------------------------+---------------------------------------------------------------------|
 | =cmd/terraform-provider-rosform= | provider binary                                                     |
 | =cmd/rosform-schema=             | schema extractor: records =/console/inspect= and builds the schema  |
+| =cmd/rosform-import=             | whole-router import: module and import blocks from a live router    |
+| =internal/importer=              | the importer: export parser, REST matching, Nix writer              |
 | =internal/schema=                | =/console/inspect= extractor and the normalised, versioned schema   |
 | =schema=                         | committed schemas per RouterOS version (format in its README.org)   |
 | =internal/client=                | RouterOS REST client                                                |

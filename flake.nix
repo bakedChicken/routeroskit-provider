@@ -45,6 +45,17 @@
           meta.license = pkgs.lib.licenses.mpl20;
         };
 
+        packages.rosform-import = pkgs.buildGoModule {
+          pname = "rosform-import";
+          version = "0.0.0";
+          src = ./.;
+          vendorHash = "sha256-PpaARkFJFzGri16yKav5Z2Yf0grltsRqM9G08J+IUm4=";
+          subPackages = ["cmd/rosform-import"];
+          ldflags = ["-s" "-w"];
+          doCheck = false;
+          meta.license = pkgs.lib.licenses.mpl20;
+        };
+
         checks.build = config.packages.rosform-provider;
         checks.module = (import ./module {inherit pkgs;}).check;
 
