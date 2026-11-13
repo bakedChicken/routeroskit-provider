@@ -1,0 +1,126 @@
+# M3: the provider against CHR through OpenTofu. The client node has tofu and the provider in a
+# filesystem mirror; the test applies identity, two addresses and three firewall filter rules,
+# checks the router over REST, expects empty re-plans, reorders the rules, imports an address
+# made outside tofu, and destroys.
+{
+  pkgs,
+  chrImage,
+  provider,
+}: let
+  system = {
+    "x86_64-linux" = "linux_amd64";
+    "aarch64-linux" = "linux_arm64";
+  };
+  mirror = pkgs.linkFarm "rosform-provider-mirror" [
+    {
+      name = "registry.opentofu.org/bakedchicken/rosform/${provider.version}/${system.${pkgs.stdenv.hostPlatform.system}}/terraform-provider-rosform_v${provider.version}";
+      path = "${provider}/bin/terraform-provider-rosform";
+    }
+  ];
+in
+  import ../chr-test.nix {inherit pkgs chrImage;} {
+    name = "provider";
+    client = {
+      environment.systemPackages = [pkgs.opentofu];
+      environment.etc."tofurc".text = ''
+        provider_installation {
+          filesystem_mirror {
+            path    = "${mirror}"
+            include = ["registry.opentofu.org/bakedchicken/rosform"]
+          }
+        }
+      '';
+    };
+    testScript = ''
+      def tofu(command, *args):
+          """Run tofu in /work with the provider mirror; returns its output."""
+          return client.succeed(
+              "cd /work && TF_CLI_CONFIG_FILE=/etc/tofurc "
+              + shlex.join(["tofu", command, "-no-color", "-input=false", *args])
+          )
+
+
+      def write_config(resources):
+          config = {
+              "terraform": {"required_providers": {"rosform": {"source": "bakedchicken/rosform"}}},
+              "provider": {"rosform": {"url": f"http://{CHR_ADDRESS}", "username": CHR_USER, "password": CHR_PASSWORD}},
+              "resource": resources,
+          }
+          client.succeed("mkdir -p /work && echo " + shlex.quote(json.dumps(config, indent=1)) + " > /work/main.tf.json")
+
+
+      def assert_empty_plan():
+          # -detailed-exitcode: 0 is no changes, 2 is changes (client.succeed fails on it).
+          out = tofu("plan", "-detailed-exitcode")
+          t.assertIn("No changes.", out)
+
+
+      def static_filter():
+          return [r for r in chr_rest("GET", "ip/firewall/filter") if r.get("dynamic") != "true"]
+
+
+      def m3_addresses():
+          return {a["comment"]: a for a in chr_rest("GET", "ip/address") if a.get("comment", "").startswith("m3-")}
+
+
+      rules = {
+          "est": {"chain": "forward", "action": "accept", "connection_state": "established,related", "comment": "est"},
+          "invalid": {"chain": "forward", "action": "drop", "connection_state": "invalid", "comment": "invalid"},
+          "ssh": {"chain": "forward", "action": "accept", "protocol": "tcp", "dst_port": "22", "comment": "ssh"},
+      }
+      addresses = {
+          "a": {"comment": "m3-a", "address": "10.10.0.1/24", "interface": "ether1"},
+          "b": {"comment": "m3-b", "address": "10.10.1.1/24", "interface": "ether1"},
+      }
+
+
+      def resources(order, extra_addresses={}):
+          return {
+              "rosform_system_identity": {"this": {"name": "rosform-m3"}},
+              "rosform_ip_address": {**addresses, **extra_addresses},
+              "rosform_ip_firewall_filter": {"this": {"rules": [rules[n] for n in order]}},
+          }
+
+
+      with subtest("apply identity, two addresses and three filter rules"):
+          write_config(resources(["est", "invalid", "ssh"]))
+          tofu("init")
+          tofu("apply", "-auto-approve")
+          t.assertEqual(chr_rest("GET", "system/identity")["name"], "rosform-m3")
+          got = m3_addresses()
+          t.assertEqual(sorted(got), ["m3-a", "m3-b"])
+          t.assertEqual(got["m3-a"]["address"], "10.10.0.1/24")
+          t.assertEqual(got["m3-b"]["interface"], "ether1")
+          filt = static_filter()
+          t.assertEqual([r.get("comment") for r in filt], ["est", "invalid", "ssh"])
+          t.assertEqual(filt[2]["dst-port"], "22")
+          t.assertEqual(filt[1]["action"], "drop")
+
+      with subtest("re-plan is empty"):
+          assert_empty_plan()
+
+      with subtest("reorder the rules"):
+          ids_before = {r["comment"]: r[".id"] for r in static_filter()}
+          write_config(resources(["ssh", "est", "invalid"]))
+          tofu("apply", "-auto-approve")
+          filt = static_filter()
+          t.assertEqual([r.get("comment") for r in filt], ["ssh", "est", "invalid"])
+          # Moved, not re-created.
+          t.assertEqual({r["comment"]: r[".id"] for r in filt}, ids_before)
+          assert_empty_plan()
+
+      with subtest("import an address made outside tofu"):
+          chr_rest("PUT", "ip/address", {"address": "10.10.2.1/24", "interface": "ether1", "comment": "m3-imported"})
+          imported = {"imported": {"comment": "m3-imported", "address": "10.10.2.1/24", "interface": "ether1"}}
+          write_config(resources(["ssh", "est", "invalid"], imported))
+          tofu("import", "rosform_ip_address.imported", "m3-imported")
+          assert_empty_plan()
+
+      with subtest("destroy"):
+          tofu("destroy", "-auto-approve")
+          t.assertEqual(m3_addresses(), {})
+          t.assertEqual(static_filter(), [])
+          # A singleton cannot be removed: destroy leaves the identity as it is.
+          t.assertEqual(chr_rest("GET", "system/identity")["name"], "rosform-m3")
+    '';
+  }
