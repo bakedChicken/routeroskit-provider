@@ -46,6 +46,7 @@
         };
 
         checks.build = config.packages.rosform-provider;
+        checks.module = (import ./module {inherit pkgs;}).check;
 
         checks.go-test = pkgs.buildGoModule {
           pname = "rosform-go-test";
@@ -69,6 +70,7 @@
             pkgs.gopls
             pkgs.opentofu
             pkgs.golangci-lint
+            pkgs.nix-unit
             config.treefmt.build.wrapper
           ];
         };
@@ -106,5 +108,17 @@
           chrImage = config.packages.chr-image;
           rosformSchema = config.packages.rosform-schema;
         });
+
+      flake.checks.x86_64-linux.module-apply = withSystem "x86_64-linux" ({
+        config,
+        pkgs,
+        ...
+      }:
+        import ./module/tests/chr.nix {
+          inherit pkgs;
+          chrImage = config.packages.chr-image;
+        });
+
+      flake.lib = (import ./module {inherit (inputs.nixpkgs) lib;}).lib;
     });
 }
