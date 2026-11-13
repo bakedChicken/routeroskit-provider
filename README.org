@@ -1,0 +1,30 @@
+#+title: rosform
+
+Declarative MikroTik RouterOS from the router's own schema: an OpenTofu/Terraform provider and a Nix
+module, both generated from the command tree RouterOS publishes through =/console/inspect=.
+
+Licensed under MPL-2.0 (see =LICENSE=). The plan and milestones are in =PLAN.org=.
+
+* Build and test
+All tools come from the flake's dev shell (=go=, =gopls=, =tofu=, =golangci-lint=, =treefmt=).
+
+| Task                       | Command                                    |
+|----------------------------+--------------------------------------------|
+| Enter the dev shell        | =nix develop=                              |
+| Build the provider         | =nix build .#rosform-provider=             |
+| Run every check            | =nix flake check=                          |
+| Run Go tests in the shell  | =go test ./...=                            |
+| Lint in the shell          | =golangci-lint run ./...=                  |
+| Format Go and Nix          | =nix fmt=                                  |
+
+=nix flake check= runs three checks: =build= (the provider package), =go-test= (=go test= over the
+module) and =treefmt= (gofumpt and alejandra report no changes).
+
+* Layout
+| Path                             | Holds                                                               |
+|----------------------------------+---------------------------------------------------------------------|
+| =cmd/terraform-provider-rosform= | provider binary (a stub until M3)                                   |
+| =internal/schema=                | =/console/inspect= extractor and the normalised, versioned schema   |
+| =internal/client=                | RouterOS REST client                                                |
+| =internal/provider=              | provider resources, generated from the schema                       |
+| =flake.nix=                      | package, dev shell, checks and formatter                            |
