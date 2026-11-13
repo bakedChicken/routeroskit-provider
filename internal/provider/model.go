@@ -25,10 +25,13 @@ const (
 	// kindTable: a list menu with move (/ip/firewall/filter); one resource holds the whole table as
 	// an ordered list of rules.
 	kindTable
+	// kindUnkeyed: a list menu without move whose items have no name (/ip/address); one resource
+	// per item, found by its values (or by find), never by a key the item does not have.
+	kindUnkeyed
 )
 
 func (k kind) String() string {
-	return [...]string{"singleton", "list", "fixed", "table"}[k]
+	return [...]string{"singleton", "list", "fixed", "table", "unkeyed"}[k]
 }
 
 // prop is one RouterOS property as a Terraform attribute.
@@ -65,6 +68,7 @@ func (m *menuSpec) settable() []prop {
 // attribute every rosform resource has; RouterOS properties with these names get a ros_ prefix.
 var reservedAttrs = []string{
 	"connection", "count", "depends_on", "for_each", "lifecycle", "provider", "provisioner", "id",
+	"find", "builtin",
 }
 
 var nonIdent = regexp.MustCompile(`[^a-z0-9]+`)
@@ -117,8 +121,10 @@ func buildSpec(m *rosschema.Menu) (menuSpec, bool) {
 		spec.Kind = kindSingleton
 	case m.Kind == "list" && m.Ordered:
 		spec.Kind = kindTable
-	case m.Kind == "list":
+	case m.Kind == "list" && namedList(m):
 		spec.Kind = kindList
+	case m.Kind == "list":
+		spec.Kind = kindUnkeyed
 	case m.Kind == "fixed":
 		spec.Kind = kindFixed
 	default:
@@ -173,21 +179,21 @@ func buildSpec(m *rosschema.Menu) (menuSpec, bool) {
 	return spec, true
 }
 
-// chooseKey picks the property that identifies an item: name when an item can be created (list)
-// or found (fixed) by it, else comment. Lists need the key in add, so that create sets it.
+// namedList reports whether items of a list menu are created with a name (add takes name).
+func namedList(m *rosschema.Menu) bool {
+	p, ok := m.Property("name")
+	return ok && slices.Contains(p.In, "add")
+}
+
+// chooseKey picks the property that identifies an item: name, which a list item is created with
+// (add takes it) and a fixed item is read by (get has it). Other menus have no key.
 func chooseKey(k kind, m *rosschema.Menu) string {
-	for _, name := range []string{"name", "comment"} {
-		p, ok := m.Property(name)
-		if !ok {
-			continue
-		}
-		if k == kindList && !slices.Contains(p.In, "add") {
-			continue
-		}
-		if k == kindFixed && !slices.Contains(p.In, "get") {
-			continue
-		}
-		return name
+	p, ok := m.Property("name")
+	switch {
+	case !ok:
+		return ""
+	case k == kindList && slices.Contains(p.In, "add"), k == kindFixed && slices.Contains(p.In, "get"):
+		return "name"
 	}
 	return ""
 }

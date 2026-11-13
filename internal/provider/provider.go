@@ -1,6 +1,6 @@
 // Package provider is the rosform OpenTofu/Terraform provider. Its resources are generated at run
 // time from the RouterOS schema embedded in the binary (schema/routeros-7.25.json): every
-// singleton menu, list menu with a key, fixed menu with a key and ordered menu gets one resource
+// singleton menu, list menu, fixed menu with a name and ordered menu gets one resource
 // type, named after the menu path (/ip/firewall/filter is rosform_ip_firewall_filter).
 package provider
 

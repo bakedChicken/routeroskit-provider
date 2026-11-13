@@ -94,21 +94,39 @@ provider "rosform" {
 }
 #+end_src
 
-| Menu kind (schema)        | Resource                                                     | Destroy                    | Import id             |
-|---------------------------+--------------------------------------------------------------+----------------------------+-----------------------|
-| =singleton=               | sets the menu's properties (=rosform_system_identity=)       | no-op: values stay         | =.=                   |
-| =list=                    | one item, found by its key (=rosform_ip_address=)            | removes the item           | the key's value       |
-| =fixed=                   | one existing item, found by its key; create adopts it        | no-op: the item stays      | the key's value       |
-| =list= with =ordered=     | the whole table as an ordered =rules= list                   | removes every static item  | the menu path         |
+| Menu kind (schema)            | Resource                                                    | Destroy                     | Import id                 |
+|-------------------------------+-------------------------------------------------------------+-----------------------------+---------------------------|
+| =singleton=                   | sets the menu's properties (=rosform_system_identity=)      | no-op: values stay          | =.=                       |
+| =list=, =add= takes =name=    | one item, found by its name (=rosform_interface_vlan=)      | removes the item            | the name                  |
+| =list= without a name         | one item, found by its values (=rosform_ip_address=)        | removes the item            | JSON of values            |
+| =fixed=                       | one existing item, found by its name; create adopts it      | no-op: the item stays       | the name                  |
+| =list= with =ordered=         | the whole table as an ordered =rules= list                  | removes every static item   | the menu path             |
 
-Menus of kind =none=, and list and fixed menus without a key, get no resource.
+Menus of kind =none=, and fixed menus without =name=, get no resource.
 
-** Keys
-An item of a list menu is found by its key, never by =.id= (ids change across reboots). The key is
-=name= when =add= takes it, else =comment=, which is then required (=rosform_ip_address= is keyed by
-=comment=). Fixed menus use =name= or =comment= the same way. The key must be unique among the
-menu's static items; changing it replaces the resource. Dynamic items (=dynamic=true=) are never
-candidates.
+** Finding items
+An item resource never stores RouterOS's =.id= as its identity: ids change across reboots.
+
+- /By name/: items of named lists and fixed menus. The name must be unique among the menu's
+  non-dynamic items; changing it replaces the resource.
+- /By find/: every list and fixed resource takes an optional =find= map that selects an item that
+  exists already, a default or built-in one: ={"default-name" = "wifi1"}=, ={default = "true"}=,
+  ={name = "default"}=. Values compare as RouterOS prints them, with =yes=/=true= and =no=/=false=
+  equal. Create adopts the item and sets the configured properties; destroy leaves it. With find,
+  the name is optional (it is read from the router) and may be set to rename the item. Import with
+  a JSON id: ={"find": {"default-name": "wifi1"}}=.
+- /By values/: items of list menus without a name (=/ip/address=, =/interface/list/member=,
+  =/ip/firewall/address-list=, ...). Create adds the item and keeps its =.id= in private state with
+  the values RouterOS printed for the configured properties. Refresh finds the item by that
+  =.id=; when the item under the id no longer has those values and exactly one other item has them
+  (the ids changed, after a reboot), that item. Changing a value sets it in place. Import with a
+  JSON object of values that select exactly one item:
+  ={"address": "192.0.2.1/24", "interface": "ether1"}=.
+
+Built-in items (=default=, =builtin= or a =default-name=) are never added or removed: a named
+resource whose item is built-in adopts it on create and leaves it on destroy, and ordered tables
+leave them out (=/ip/ipsec/policy='s template). A create-only property (in =add=, not in =set=) is
+never sent to =set=; changing one replaces the item.
 
 ** Properties not in the configuration are not managed
 Settable properties are optional and computed. A property the configuration sets is managed: plan

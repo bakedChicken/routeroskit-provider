@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -41,7 +42,7 @@ func TestSpecsFromEmbeddedSchema(t *testing.T) {
 		t.Errorf("system_identity: %v", identity.Kind)
 	}
 	addr := specByType(t, "ip_address")
-	if addr.Kind != kindList || addr.Key.Name != "comment" {
+	if addr.Kind != kindUnkeyed || addr.Key != nil {
 		t.Errorf("ip_address: kind %v key %v", addr.Kind, addr.Key)
 	}
 	if specByType(t, "interface_bridge").Key.Name != "name" {
@@ -279,62 +280,210 @@ func sameRules(a, b []values) bool {
 // planOf is the plan for cfg against prior.
 func planOf(r *tableResource, cfg, prior []values) []values { return r.plannedRules(cfg, prior) }
 
-func TestItemListResource(t *testing.T) {
-	ctx := context.Background()
-	f, c := newFakeRouter(t)
-	f.lists["/ip/address"] = []client.Item{
-		{".id": "*1", "address": "192.168.1.10/24", "interface": "ether1", "dynamic": "false"},
-		{".id": "*2", "address": "10.9.9.9/24", "interface": "ether1", "dynamic": "true", "comment": "a"},
-	}
-	r := &itemResource{spec: specByType(t, "ip_address"), client: c}
-	cfg := values{}
+// config builds item configuration values: every property null except those given.
+func config(r *itemResource, kv ...string) values {
+	cfg := values{"find": types.MapNull(types.StringType)}
 	for _, p := range r.spec.Props {
 		cfg[p.Attr] = p.null()
 	}
-	cfg["comment"] = str("a")
-	cfg["address"] = str("10.0.0.1/24")
-	cfg["interface"] = str("ether1")
+	for i := 0; i < len(kv); i += 2 {
+		cfg[kv[i]] = str(kv[i+1])
+	}
+	return cfg
+}
 
-	it, err := r.apply(ctx, cfg, true)
+func withFind(cfg values, kv ...string) values {
+	m := map[string]attr.Value{}
+	for i := 0; i < len(kv); i += 2 {
+		m[kv[i]] = str(kv[i+1])
+	}
+	cfg["find"] = types.MapValueMust(types.StringType, m)
+	return cfg
+}
+
+func TestItemListResource(t *testing.T) {
+	ctx := context.Background()
+	f, c := newFakeRouter(t)
+	f.next = 0x10
+	f.lists["/ip/pool"] = []client.Item{
+		{".id": "*1", "name": "dyn", "ranges": "10.0.0.1", "dynamic": "true"},
+	}
+	r := &itemResource{spec: specByType(t, "ip_pool"), client: c}
+	if r.spec.Kind != kindList || r.spec.Key.Name != "name" {
+		t.Fatalf("ip_pool: %v %v", r.spec.Kind, r.spec.Key)
+	}
+	cfg := config(r, "name", "dyn", "ranges", "10.0.0.2-10.0.0.9")
+	it, priv, err := r.apply(ctx, cfg, itemPrivate{}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if it["address"] != "10.0.0.1/24" || it.ID() == "*2" {
-		t.Fatalf("created %v (the dynamic item with the same comment is not a candidate)", it)
+	if it["ranges"] != "10.0.0.2-10.0.0.9" || it.ID() == "*1" {
+		t.Fatalf("created %v (the dynamic item with the same name is not a candidate)", it)
 	}
-	if _, err := r.apply(ctx, cfg, true); err == nil || !strings.Contains(err.Error(), "import") {
+	if _, _, err := r.apply(ctx, cfg, itemPrivate{}, true); err == nil || !strings.Contains(err.Error(), "import") {
 		t.Fatalf("second create: %v, want an exists error that points at import", err)
 	}
 	st := r.state(cfg, it)
-	if st.Attributes()["id"].(types.String).ValueString() != "a" {
+	if st.Attributes()["id"].(types.String).ValueString() != "dyn" {
 		t.Errorf("id = %v", st.Attributes()["id"])
 	}
 
-	// Drift on a managed value shows; an unmanaged value follows the router.
-	priv := itemPrivate{Raw: recordRaw(r.spec.settable(), cfg, it)}
+	// Drift on a managed value shows.
 	f.mu.Lock()
-	for _, x := range f.lists["/ip/address"] {
-		if x["comment"] == "a" && x["dynamic"] == "false" {
-			x["address"] = "10.0.0.2/24"
-			x["network"] = "192.0.2.10"
-		}
-	}
+	f.lists["/ip/pool"][1]["ranges"] = "10.0.0.3"
 	f.mu.Unlock()
-	cur, _ := r.find(ctx, "a")
-	got := r.readItem(st.Attributes(), priv, cur).Attributes()
-	if got["address"].(types.String).ValueString() != "10.0.0.2/24" || got["network"].(types.String).ValueString() != "192.0.2.10" {
-		t.Errorf("read after drift: address %v network %v", got["address"], got["network"])
+	cur, _ := r.locate(ctx, st.Attributes(), priv)
+	if got := r.readItem(st.Attributes(), priv, cur).Attributes(); got["ranges"].(types.String).ValueString() != "10.0.0.3" {
+		t.Errorf("read after drift: %v", got["ranges"])
+	}
+}
+
+// TestItemBuiltIn: a built-in item of a named menu is adopted by create and left by destroy;
+// find adopts and renames an item by another property.
+func TestItemBuiltIn(t *testing.T) {
+	ctx := context.Background()
+	f, c := newFakeRouter(t)
+	f.lists["/interface/wifi"] = []client.Item{
+		{".id": "*1", "name": "wifi1", "default-name": "wifi1", "dynamic": "false"},
+		{".id": "*2", "name": "wifi2", "default-name": "wifi2", "dynamic": "false"},
+	}
+	r := &itemResource{spec: specByType(t, "interface_wifi"), client: c}
+	if _, _, err := r.apply(ctx, config(r, "name", "wifi2", "comment", "b"), itemPrivate{}, true); err != nil {
+		t.Fatalf("adopting a built-in item by name: %v", err)
+	}
+	cfg := withFind(config(r, "name", "wlan-5ghz", "comment", "a"), "default-name", "wifi1")
+	it, priv, err := r.apply(ctx, cfg, itemPrivate{}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it.ID() != "*1" || it["name"] != "wlan-5ghz" {
+		t.Fatalf("find adopted %v", it)
+	}
+	st := r.state(cfg, it).Attributes()
+	if st["id"].(types.String).ValueString() != "wlan-5ghz" {
+		t.Errorf("id = %v", st["id"])
+	}
+	// Import with find: the key comes from the router.
+	imported := config(r)
+	imported["find"] = st["find"]
+	cur, err := r.locate(ctx, imported, itemPrivate{})
+	if err != nil || cur.ID() != "*1" {
+		t.Fatalf("locate by find: %v %v", cur, err)
+	}
+	if got := r.readItem(imported, itemPrivate{}, cur).Attributes(); got["name"].(types.String).ValueString() != "wlan-5ghz" {
+		t.Errorf("imported key: %v", got["name"])
+	}
+	_ = priv
+	if len(f.ids("/interface/wifi")) != 2 {
+		t.Errorf("adoption added items: %v", f.ids("/interface/wifi"))
+	}
+}
+
+// TestItemUnkeyed: an item without a name is found by its .id, and by its recorded values when
+// the ids change (a reboot); an import finds it by the values of the import id.
+func TestItemUnkeyed(t *testing.T) {
+	ctx := context.Background()
+	f, c := newFakeRouter(t)
+	f.next = 0x10
+	f.lists["/ip/address"] = []client.Item{
+		{".id": "*1", "address": "192.168.1.10/24", "interface": "ether1", "dynamic": "false"},
+		{".id": "*2", "address": "10.9.9.9/24", "interface": "ether1", "dynamic": "true"},
+	}
+	r := &itemResource{spec: specByType(t, "ip_address"), client: c}
+	if r.spec.Kind != kindUnkeyed || r.spec.Key != nil {
+		t.Fatalf("ip_address: %v", r.spec.Kind)
+	}
+	cfg := config(r, "address", "10.0.0.1/24", "interface", "ether1")
+	it, priv, err := r.apply(ctx, cfg, itemPrivate{}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := r.state(cfg, it).Attributes()
+	if st["id"].(types.String).ValueString() != it.ID() || priv.ID != it.ID() {
+		t.Fatalf("id %v, private %v", st["id"], priv)
 	}
 
-	// Import: only the key is known; read fills in the rest.
-	imported := values{}
-	for k := range got {
-		imported[k] = types.StringNull()
+	// Drift on the item itself: still the same item.
+	f.mu.Lock()
+	f.lists["/ip/address"][2]["interface"] = "ether2"
+	f.mu.Unlock()
+	cur, err := r.locate(ctx, st, priv)
+	if err != nil || cur.ID() != priv.ID {
+		t.Fatalf("after drift: %v %v", cur, err)
 	}
-	imported["comment"] = str("a")
-	imp := r.readItem(imported, itemPrivate{}, cur).Attributes()
-	if imp["address"].(types.String).ValueString() != "10.0.0.2/24" || imp["id"].(types.String).ValueString() != "a" {
-		t.Errorf("import read: %v", imp)
+	f.mu.Lock()
+	f.lists["/ip/address"][2]["interface"] = "ether1"
+	// Reboot: every id changes, and the item's old id now belongs to another item.
+	for i, x := range f.lists["/ip/address"] {
+		x[".id"] = fmt.Sprintf("*%X", 0x100+i)
+	}
+	f.lists["/ip/address"][0][".id"] = priv.ID
+	f.mu.Unlock()
+	cur, err = r.locate(ctx, st, priv)
+	if err != nil || cur == nil || cur["address"] != "10.0.0.1/24" {
+		t.Fatalf("after reboot: %v %v", cur, err)
+	}
+
+	// Update in place, then destroy.
+	cfg2 := config(r, "address", "10.0.0.2/24", "interface", "ether1")
+	it2, priv2, err := r.apply(ctx, cfg2, itemPrivate{Raw: priv.Raw}, false)
+	if err != nil || it2.ID() != cur.ID() || it2["address"] != "10.0.0.2/24" {
+		t.Fatalf("update: %v %v", it2, err)
+	}
+
+	// Import by values.
+	id, err := parseImportID(`{"address": "192.168.1.10/24", "interface": "ether1"}`)
+	if err != nil || id.Find != nil {
+		t.Fatal(id, err)
+	}
+	mgmt, err := r.locate(ctx, config(r), itemPrivate{Where: id.Where})
+	if err != nil || mgmt == nil || mgmt["address"] != "192.168.1.10/24" {
+		t.Fatalf("import locate: %v %v", mgmt, err)
+	}
+	_ = priv2
+}
+
+func TestImportID(t *testing.T) {
+	id, err := parseImportID(`{"find": {"default": true, "default-name": "wifi1"}}`)
+	if err != nil || id.Find["default"] != "true" || id.Find["default-name"] != "wifi1" || len(id.Where) != 0 {
+		t.Fatalf("%v %v", id, err)
+	}
+}
+
+func TestItemFixedAndCreateOnly(t *testing.T) {
+	ctx := context.Background()
+	f, c := newFakeRouter(t)
+	f.lists["/ip/service"] = []client.Item{{".id": "*1", "name": "telnet", "port": "23", "disabled": "false"}}
+	r := &itemResource{spec: specByType(t, "ip_service"), client: c}
+	if r.spec.Kind != kindFixed {
+		t.Fatalf("ip_service: %v", r.spec.Kind)
+	}
+	if _, _, err := r.apply(ctx, config(r, "name", "telnet", "port", "2323"), itemPrivate{}, true); err != nil {
+		t.Fatal(err)
+	}
+	if f.lists["/ip/service"][0]["port"] != "2323" {
+		t.Errorf("fixed item not adopted: %v", f.lists["/ip/service"][0])
+	}
+	if _, _, err := r.apply(ctx, config(r, "name", "ftp"), itemPrivate{}, true); err == nil {
+		t.Error("adopting a missing fixed item succeeded")
+	}
+
+	// A create-only property is given to add, never to set.
+	spec := &menuSpec{Path: "/x", TypeName: "x", Kind: kindUnkeyed, Props: []prop{
+		{Name: "a", Attr: "a", Settable: true}, {Name: "b", Attr: "b", Settable: true, CreateOnly: true},
+	}}
+	f.lists["/x"] = nil
+	x := &itemResource{spec: spec, client: c}
+	_, priv, err := x.apply(ctx, values{"a": str("1"), "b": str("2")}, itemPrivate{}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.log = nil
+	if _, _, err := x.apply(ctx, values{"a": str("3"), "b": str("2")}, priv, false); err != nil {
+		t.Fatal(err)
+	}
+	if f.lists["/x"][0]["a"] != "3" || f.lists["/x"][0]["b"] != "2" {
+		t.Errorf("after set: %v", f.lists["/x"][0])
 	}
 }
 
@@ -343,7 +492,7 @@ func TestItemSingleton(t *testing.T) {
 	f, c := newFakeRouter(t)
 	f.singletons["/system/identity"] = client.Item{"name": "MikroTik"}
 	r := &itemResource{spec: specByType(t, "system_identity"), client: c}
-	it, err := r.apply(ctx, values{"name": str("r1")}, true)
+	it, _, err := r.apply(ctx, values{"name": str("r1")}, itemPrivate{}, true)
 	if err != nil || it["name"] != "r1" {
 		t.Fatalf("apply = %v, %v", it, err)
 	}

@@ -92,6 +92,10 @@ func (f *fakeRouter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			reply(items)
 			return
 		}
+		if i := slices.IndexFunc(f.lists[parent], func(it client.Item) bool { return it.ID() == last }); i >= 0 {
+			reply(f.lists[parent][i])
+			return
+		}
 		fail(404, "no such command or directory")
 	case r.Method == http.MethodPost && last == "set":
 		it, ok := f.singletons[parent]

@@ -249,7 +249,8 @@ func (r *tableResource) plannedRules(cfg, prior []values) []values {
 	return planned
 }
 
-// staticItems lists the items apply manages: every item that is not dynamic, in router order.
+// staticItems lists the items apply manages: every item that is neither dynamic nor built-in
+// (a default item such as the template of /ip/ipsec/policy), in router order.
 func (r *tableResource) staticItems(ctx context.Context) ([]client.Item, error) {
 	items, err := r.client.List(ctx, r.spec.Path)
 	if err != nil {
@@ -257,7 +258,7 @@ func (r *tableResource) staticItems(ctx context.Context) ([]client.Item, error) 
 	}
 	out := items[:0]
 	for _, it := range items {
-		if it["dynamic"] != "true" {
+		if it["dynamic"] != "true" && !builtIn(it) {
 			out = append(out, it)
 		}
 	}
@@ -318,7 +319,7 @@ func (r *tableResource) apply(ctx context.Context, cfg, plan, prior []values, pr
 			if !same && cfg[i][p.Attr].Equal(prior[j][p.Attr]) && priv.Rules[j].Raw.unchanged(p, cur) {
 				same = true
 			}
-			if same {
+			if same || p.CreateOnly {
 				delete(args, p.Name)
 			}
 		}

@@ -113,7 +113,7 @@ in
           chr_rest("PUT", "ip/address", {"address": "10.10.2.1/24", "interface": "ether1", "comment": "m3-imported"})
           imported = {"imported": {"comment": "m3-imported", "address": "10.10.2.1/24", "interface": "ether1"}}
           write_config(resources(["ssh", "est", "invalid"], imported))
-          tofu("import", "rosform_ip_address.imported", "m3-imported")
+          tofu("import", "rosform_ip_address.imported", json.dumps({"comment": "m3-imported"}))
           assert_empty_plan()
 
       with subtest("destroy"):
