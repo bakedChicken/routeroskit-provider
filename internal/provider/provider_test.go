@@ -81,9 +81,6 @@ func TestIdentifier(t *testing.T) {
 	}
 }
 
-// TestProviderSchemaIsValid serves the provider over the plugin protocol and asks for its
-// schema: the framework validates every generated resource (attribute names, reserved names,
-// plan modifiers).
 func TestProviderSchemaIsValid(t *testing.T) {
 	srv, err := providerserver.NewProtocol6WithError(New("test")())()
 	if err != nil {
@@ -116,7 +113,6 @@ func TestProviderSchemaIsValid(t *testing.T) {
 
 func str(s string) attr.Value { return types.StringValue(s) }
 
-// rule builds configured rule values: every settable property null except those given.
 func rule(spec *menuSpec, kv ...string) values {
 	v := values{}
 	for _, p := range spec.settable() {
@@ -137,10 +133,10 @@ func TestMatchRules(t *testing.T) {
 		rule(spec, "chain", "input", "action", "drop", "comment", "c"),
 	}
 	cfg := []values{
-		rule(spec, "chain", "input", "action", "reject", "comment", "c"), // changed: matched by comment
-		rule(spec, "chain", "input", "action", "accept"),                 // general: must not take a's place
+		rule(spec, "chain", "input", "action", "reject", "comment", "c"),
+		rule(spec, "chain", "input", "action", "accept"),
 		rule(spec, "chain", "input", "action", "accept", "protocol", "tcp"),
-		rule(spec, "chain", "forward", "action", "accept"), // new
+		rule(spec, "chain", "forward", "action", "accept"),
 	}
 	got := matchRules(props, cfg, prior)
 	if want := []int{2, 1, 0, -1}; !slices.Equal(got, want) {
@@ -181,7 +177,7 @@ func TestTableReconcile(t *testing.T) {
 		rule(spec, "chain", "input", "action", "accept", "connection_state", "established,related", "comment", "est"),
 		rule(spec, "chain", "input", "action", "drop", "comment", "drop"),
 	}
-	// Create.
+
 	plan := r.plannedRules(cfg, nil)
 	if !plan[0]["log_prefix"].IsUnknown() || plan[0]["chain"].(types.String).ValueString() != "input" {
 		t.Fatalf("planned new rule: %v", plan[0])
@@ -201,7 +197,6 @@ func TestTableReconcile(t *testing.T) {
 		t.Errorf("unset disabled not read back: %v", state[0]["disabled"])
 	}
 
-	// Refresh: RouterOS prints protocol=tcp, as recorded; the state keeps "6". Nothing changes.
 	f.mu.Lock()
 	items := slices.Clone(f.lists["/ip/firewall/filter"])
 	f.mu.Unlock()
@@ -217,7 +212,6 @@ func TestTableReconcile(t *testing.T) {
 		t.Errorf("re-plan is not empty")
 	}
 
-	// Reorder: drop first, then ssh, then est. Only moves; ids stay.
 	before := slices.Clone(f.ids("/ip/firewall/filter"))
 	cfg2 := []values{cfg[2], cfg[0], cfg[1]}
 	plan2 := r.plannedRules(cfg2, read)
@@ -245,8 +239,6 @@ func TestTableReconcile(t *testing.T) {
 		t.Errorf("state after reorder: %v", state2)
 	}
 
-	// Change a rule (matched by comment, set in place), remove one, change outside: a stray rule
-	// is removed.
 	f.mu.Lock()
 	f.lists["/ip/firewall/filter"] = append(f.lists["/ip/firewall/filter"], client.Item{".id": "*200", "chain": "input", "action": "accept", "dynamic": "false"})
 	f.mu.Unlock()
@@ -279,10 +271,8 @@ func sameRules(a, b []values) bool {
 	return true
 }
 
-// planOf is the plan for cfg against prior.
 func planOf(r *tableResource, cfg, prior []values) []values { return r.plannedRules(cfg, prior) }
 
-// config builds item configuration values: every property null except those given.
 func config(r *itemResource, kv ...string) values {
 	cfg := values{"find": types.MapNull(types.StringType)}
 	for _, p := range r.spec.Props {
@@ -330,7 +320,6 @@ func TestItemListResource(t *testing.T) {
 		t.Errorf("id = %v", st.Attributes()["id"])
 	}
 
-	// Drift on a managed value shows.
 	f.mu.Lock()
 	f.lists["/ip/pool"][1]["ranges"] = "10.0.0.3"
 	f.mu.Unlock()
@@ -340,8 +329,6 @@ func TestItemListResource(t *testing.T) {
 	}
 }
 
-// TestItemBuiltIn: a built-in item of a named menu is adopted by create and left by destroy;
-// find adopts and renames an item by another property.
 func TestItemBuiltIn(t *testing.T) {
 	ctx := context.Background()
 	f, c := newFakeRouter(t)
@@ -365,7 +352,7 @@ func TestItemBuiltIn(t *testing.T) {
 	if st["id"].(types.String).ValueString() != "wlan-5ghz" {
 		t.Errorf("id = %v", st["id"])
 	}
-	// Import with find: the key comes from the router.
+
 	imported := config(r)
 	imported["find"] = st["find"]
 	cur, err := r.locate(ctx, imported, itemPrivate{})
@@ -381,8 +368,6 @@ func TestItemBuiltIn(t *testing.T) {
 	}
 }
 
-// TestItemUnkeyed: an item without a name is found by its .id, and by its recorded values when
-// the ids change (a reboot); an import finds it by the values of the import id.
 func TestItemUnkeyed(t *testing.T) {
 	ctx := context.Background()
 	f, c := newFakeRouter(t)
@@ -405,7 +390,6 @@ func TestItemUnkeyed(t *testing.T) {
 		t.Fatalf("id %v, private %v", st["id"], priv)
 	}
 
-	// Drift on the item itself: still the same item.
 	f.mu.Lock()
 	f.lists["/ip/address"][2]["interface"] = "ether2"
 	f.mu.Unlock()
@@ -415,7 +399,7 @@ func TestItemUnkeyed(t *testing.T) {
 	}
 	f.mu.Lock()
 	f.lists["/ip/address"][2]["interface"] = "ether1"
-	// Reboot: every id changes, and the item's old id now belongs to another item.
+
 	for i, x := range f.lists["/ip/address"] {
 		x[".id"] = fmt.Sprintf("*%X", 0x100+i)
 	}
@@ -426,14 +410,12 @@ func TestItemUnkeyed(t *testing.T) {
 		t.Fatalf("after reboot: %v %v", cur, err)
 	}
 
-	// Update in place, then destroy.
 	cfg2 := config(r, "address", "10.0.0.2/24", "interface", "ether1")
 	it2, priv2, err := r.apply(ctx, cfg2, itemPrivate{Raw: priv.Raw}, false)
 	if err != nil || it2.ID() != cur.ID() || it2["address"] != "10.0.0.2/24" {
 		t.Fatalf("update: %v %v", it2, err)
 	}
 
-	// Import by values.
 	id, err := parseImportID(`{"address": "192.168.1.10/24", "interface": "ether1"}`)
 	if err != nil || id.Find != nil {
 		t.Fatal(id, err)
@@ -470,7 +452,6 @@ func TestItemFixedAndCreateOnly(t *testing.T) {
 		t.Error("adopting a missing fixed item succeeded")
 	}
 
-	// A create-only property is given to add, never to set.
 	spec := &menuSpec{Path: "/x", TypeName: "x", Kind: kindUnkeyed, Props: []prop{
 		{Name: "a", Attr: "a", Settable: true}, {Name: "b", Attr: "b", Settable: true, CreateOnly: true},
 	}}
@@ -523,8 +504,6 @@ func TestRefreshKeepsSpelling(t *testing.T) {
 	}
 }
 
-// TestFixedKeys: a fixed menu without name is keyed by the read-only property named after the
-// menu; the other fixed menus without name get no resource, with a reason.
 func TestFixedKeys(t *testing.T) {
 	for typ, key := range map[string]string{"queue_interface": "interface", "system_resource_irq": "irq", "ip_service": "name", "interface_ethernet": "name"} {
 		s := specByType(t, typ)
@@ -564,8 +543,6 @@ func TestFixedKeys(t *testing.T) {
 	}
 }
 
-// TestItemFixedByKey: /queue/interface items are found by their interface; create adopts the
-// item and sets its queue, import takes the interface.
 func TestItemFixedByKey(t *testing.T) {
 	ctx := context.Background()
 	f, c := newFakeRouter(t)
@@ -593,8 +570,6 @@ func TestItemFixedByKey(t *testing.T) {
 	}
 }
 
-// TestKeepReadOnly: on an update, read-only properties keep their state value when the update
-// cannot change them, and are known after apply otherwise.
 func TestKeepReadOnly(t *testing.T) {
 	r := &itemResource{spec: specByType(t, "ip_address")}
 	state := config(r, "address", "10.0.0.1/24", "interface", "ether1", "comment", "a", "actual_interface", "ether1", "invalid", "false")
@@ -608,7 +583,7 @@ func TestKeepReadOnly(t *testing.T) {
 		{"actual-interface", comment, true},
 		{"actual-interface", moved, false},
 		{"dynamic", moved, true},
-		{"invalid", config(r, "comment", "c"), true}, // nothing but the comment configured
+		{"invalid", config(r, "comment", "c"), true},
 	} {
 		if got := (keepReadOnly{r.spec, c.name}).keep(c.cfg, state); got != c.keep {
 			t.Errorf("%s: keep %v, want %v", c.name, got, c.keep)
@@ -616,9 +591,6 @@ func TestKeepReadOnly(t *testing.T) {
 	}
 }
 
-// TestTableIDsChange: rules removed and added again outside tofu with the same values (new ids,
-// as after an export, reset and import) are found again by the values recorded at the last
-// apply: refresh changes nothing, and the next apply sets the new items, adding nothing.
 func TestTableIDsChange(t *testing.T) {
 	ctx := context.Background()
 	f, c := newFakeRouter(t)
@@ -662,9 +634,6 @@ func TestTableIDsChange(t *testing.T) {
 	}
 }
 
-// TestTableBuiltIn: a rule with find selects a built-in item of an ordered menu (the template of
-// /ip/ipsec/policy): apply sets it and moves it into place, never adds or removes it; built-in
-// items no rule selects stay out of the table; an import id's hints bring a built-in item in.
 func TestTableBuiltIn(t *testing.T) {
 	ctx := context.Background()
 	f, c := newFakeRouter(t)
@@ -695,7 +664,6 @@ func TestTableBuiltIn(t *testing.T) {
 		t.Fatalf("refresh: %v", read)
 	}
 
-	// Without the template rule the template is left alone and out of the table.
 	cfg2 := []values{p1}
 	state2, _, err := r.apply(ctx, cfg2, r.plannedRules(cfg2, read), read, priv2)
 	if err != nil || len(state2) != 1 || len(f.ids("/ip/ipsec/policy")) != 2 {
@@ -705,7 +673,6 @@ func TestTableBuiltIn(t *testing.T) {
 		t.Errorf("an import without hints reads the template: %v", got)
 	}
 
-	// An import id's hint names the template's find.
 	got, _ := r.readRules(slices.Clone(f.lists["/ip/ipsec/policy"]), nil, tablePrivate{Hints: map[string]ruleHint{"*FFFFFF": {Find: map[string]string{"default": "true"}}}})
 	if len(got) != 2 || findOf(got[1])["default"] != "true" || got[1]["dst_address"].(types.String).ValueString() != "192.0.2.10/8" {
 		t.Fatalf("import with hints: %v", got)
@@ -714,22 +681,18 @@ func TestTableBuiltIn(t *testing.T) {
 		t.Errorf("plan after an import with hints is not empty")
 	}
 
-	// Destroy removes everything but the template.
 	var resp resource.DeleteResponse
 	r.Delete(ctx, resource.DeleteRequest{}, &resp)
 	if resp.Diagnostics.HasError() || !slices.Equal(f.ids("/ip/ipsec/policy"), []string{"*FFFFFF"}) {
 		t.Errorf("destroy: %v %v", resp.Diagnostics, f.ids("/ip/ipsec/policy"))
 	}
 
-	// A find that selects nothing fails.
 	bad := []values{withFind(rule(spec), "default-name", "nope")}
 	if _, _, err := r.apply(ctx, bad, r.plannedRules(bad, nil), nil, tablePrivate{}); err == nil || !strings.Contains(err.Error(), "selects 0 items") {
 		t.Errorf("bad find: %v", err)
 	}
 }
 
-// TestItemUnset: a property listed in unset is unset after add when RouterOS gives it a default,
-// stays in state while the router prints none, and leaves state when the router prints one again.
 func TestItemUnset(t *testing.T) {
 	ctx := context.Background()
 	f, c := newFakeRouter(t)
@@ -752,7 +715,7 @@ func TestItemUnset(t *testing.T) {
 	if got := unsetOf(r.readItem(st, priv, it).Attributes()); !slices.Equal(got, []string{"dhcp-options"}) {
 		t.Errorf("refresh: unset %v", got)
 	}
-	// Set outside rosform: the refreshed unset no longer lists it, so the plan unsets it again.
+
 	f.mu.Lock()
 	f.lists["/ip/dhcp-client"][0]["dhcp-options"] = "hostname"
 	f.mu.Unlock()
@@ -781,7 +744,6 @@ func TestItemUnset(t *testing.T) {
 	}
 }
 
-// TestTableUnset: a rule's unset works like an item's, and a table import id names it by .id.
 func TestTableUnset(t *testing.T) {
 	ctx := context.Background()
 	f, c := newFakeRouter(t)

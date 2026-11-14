@@ -1,4 +1,3 @@
-// Command terraform-provider-rosform is the OpenTofu/Terraform provider for MikroTik RouterOS.
 package main
 
 import (
@@ -10,10 +9,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
 )
 
-// version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
-// address is the provider's source address; local builds install it under this name.
 const address = "registry.opentofu.org/bakedchicken/rosform"
 
 func main() {

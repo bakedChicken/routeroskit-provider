@@ -1,18 +1,3 @@
-# The bridge from the module to the provider: turns a desired-state document (format 2) into
-# OpenTofu configuration (JSON syntax, as Nix data) with the provider's resources. Names come from
-# the provider's resource map (schema/routeros-<version>.resources.json), so attribute names follow
-# the provider's rules without repeating them here.
-#
-#   singleton           rosform_<menu>.this                    the properties
-#   list (named)        rosform_<menu>.<key>                   the properties; name is the key
-#   fixed               rosform_<menu>.<key>                   the properties and name = key
-#   list without name   rosform_<menu>.<key>                   the properties
-#   ordered list        rosform_<menu>.this                    rules = [ the entries, in order ]
-#   entry with find     as its menu, plus find = { ... }       bools as true/false
-#
-# Resource names are the entry keys with every character but letters, digits, _ and - replaced by
-# _, and a leading _ when the key does not start with a letter or _ (resourceName). Two keys of one
-# menu that give the same name fail evaluation.
 {lib}: let
   inherit (builtins) concatStringsSep filter listToAttrs;
 
@@ -35,10 +20,6 @@
 in {
   inherit resourceName;
 
-  # toTofu { desired; resources; provider } -> { terraform; provider; resource; }
-  #   desired    the module's desired-state document (evalRouter's desired)
-  #   resources  the parsed resource map of the provider
-  #   provider   the provider block (url, username, password_file, insecure, timeout)
   toTofu = {
     desired,
     resources,
@@ -54,7 +35,6 @@ in {
         then boolOf v
         else v;
       props = ps: lib.mapAttrs' (n: v: lib.nameValuePair (attr n) (value n v)) ps;
-      # unset takes RouterOS names; the provider checks them.
       withUnset = x: lib.optionalAttrs (x ? unset) {inherit (x) unset;};
       entryBody = e:
         props e.properties

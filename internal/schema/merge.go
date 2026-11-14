@@ -6,25 +6,12 @@ import (
 	"strings"
 )
 
-// SetSource marks every menu of the schema as recorded on the named router.
 func (s *Schema) SetSource(source string) {
 	for i := range s.Menus {
 		s.Menus[i].Source = source
 	}
 }
 
-// Merge returns base completed from extra, a schema of another router of the same version (such
-// as home-router's next to a clean CHR's):
-//   - menus only extra has (packages or hardware base lacks: containers, the switch chip) are
-//     added with their Source and listed among the child menus of their parent;
-//   - in menus both have, commands and properties only extra has are added, marked with extra's
-//     source (CommandSources, Property.Source);
-//   - a property both have whose type differs between the two, one of them an enum, unknown or
-//     string, refers to objects of the router's configuration: on a clean router a reference
-//     with one candidate looks like an enum, with none it has no syntax at all. It becomes a
-//     string with base's values as suggestions.
-//
-// Everything else is taken from base unchanged.
 func Merge(base, extra *Schema) *Schema {
 	out := &Schema{Format: base.Format, RouterOS: base.RouterOS, Menus: make([]Menu, 0, len(base.Menus))}
 	have := map[string]bool{}
@@ -98,13 +85,11 @@ func splitPath(p string) (dir, name string) {
 	return dir, p[i+1:]
 }
 
-// A Difference is something the reference schema has that the other lacks or has otherwise.
 type Difference struct {
-	Path string // menu path
-	// What is "menu" (the menu is missing), "command" or "property" (missing from the menu),
-	// "in" (the property appears in other commands) or "type" (it has another type).
+	Path string
+
 	What   string
-	Name   string // command or property name
+	Name   string
 	Detail string
 }
 
@@ -119,15 +104,10 @@ func (d Difference) String() string {
 	}
 }
 
-// Missing reports whether the difference is something the reference has and the schema lacks
-// (a menu, command or property), as opposed to a property that differs.
 func (d Difference) Missing() bool {
 	return d.What == "menu" || d.What == "command" || d.What == "property"
 }
 
-// Compare lists what ref has that s lacks or has otherwise: menus, commands and properties
-// (by name), where properties appear and their types. Values that name objects (suggestions,
-// enum members, syntax text) are not compared: they depend on the router's configuration.
 func Compare(s, ref *Schema) []Difference {
 	var out []Difference
 	for _, rm := range ref.Menus {

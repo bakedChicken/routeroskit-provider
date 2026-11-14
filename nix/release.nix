@@ -1,7 +1,3 @@
-# Provider release archives in the layout the OpenTofu and Terraform registries read
-# (docs/releasing.org): for each target a zip holding terraform-provider-rosform_v<version>, the
-# manifest, and SHA256SUMS over the zips and the manifest. Go cross-compiles every target from
-# the host with the provider package's vendored modules, so any system builds all four.
 {
   lib,
   stdenv,
@@ -29,7 +25,6 @@
       goarch = "arm64";
     }
   ];
-  # Registry manifest: the provider speaks plugin protocol 6 (terraform-plugin-framework).
   manifest = builtins.toJSON {
     version = 1;
     metadata.protocol_versions = ["6.0"];

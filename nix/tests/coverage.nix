@@ -1,11 +1,3 @@
-# M4: full coverage of home-router's configuration. CHR (six ports: ether1-ether5 like home-router, ether6 on
-# the test network) takes home-router's export as far as CHR can (nix/tests/home-router-chr.rsc); then
-#   1. rosform-import writes the router as a module and import blocks,
-#   2. the module renders through the bridge to main.tf.json, and tofu plans only imports, then
-#      nothing after the apply that imports,
-#   3. three changes in the module (firewall rule order, an address, an interface comment) apply
-#      and re-plan empty,
-#   4. after a CHR reboot the plan is still empty.
 {
   pkgs,
   chrImage,
@@ -23,12 +15,10 @@
       path = "${provider}/bin/terraform-provider-rosform";
     }
   ];
-  # The module and the schemas it reads, for evaluating the imported module on the client.
   source = lib.fileset.toSource {
     root = ../..;
     fileset = lib.fileset.unions [../../module ../../schema];
   };
-  # Renders /work/router.nix (with the provider block) to main.tf.json.
   render = pkgs.writeText "render.nix" ''
     let
       lib = import ${pkgs.path}/lib;
@@ -88,7 +78,6 @@ in
 
 
       def assert_empty_plan():
-          # -detailed-exitcode: 0 is no changes, 2 is changes.
           status, out = client.execute("cd /work && TF_CLI_CONFIG_FILE=/etc/tofurc tofu plan -no-color -input=false -detailed-exitcode")
           if status != 0:
               print(out)
@@ -124,7 +113,6 @@ in
 
       with subtest("three changes in the module apply and re-plan empty"):
           model = sh("cat router.nix")
-          # The first two input rules swap places.
           start = model.index("  ip.firewall.filter = [\n") + len("  ip.firewall.filter = [\n")
           first = model.index("    }\n", start) + 6
           second = model.index("    }\n", first) + 6
@@ -149,7 +137,6 @@ in
       with subtest("after a reboot the plan is still empty"):
           client.execute(f"curl --silent --max-time 10 --user {CHR_USER}:{CHR_PASSWORD} --request POST --header 'Content-Type: application/json' --data '{{}}' {CHR_URL}/system/reboot")
           client.wait_until_fails(f"curl --silent --fail --max-time 5 --user {CHR_USER}:{CHR_PASSWORD} {CHR_URL}/system/resource", timeout=timedelta(minutes=2))
-          # --max-time: while RouterOS shuts down it may accept a connection and never answer.
           client.wait_until_succeeds(
               f"curl --silent --fail --max-time 10 --user {CHR_USER}:{CHR_PASSWORD} {CHR_URL}/system/resource",
               timeout=timedelta(minutes=5),

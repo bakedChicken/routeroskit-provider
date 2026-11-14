@@ -14,8 +14,6 @@ const (
 	chrRecording = "../../internal/schema/testdata/chr-7.25/recording.txt"
 )
 
-// TestBuildMatchesCommittedSchema runs the commands schema/README.org gives to rebuild the
-// committed schema.
 func TestBuildMatchesCommittedSchema(t *testing.T) {
 	dir := t.TempDir()
 	chr, homeRouter, out := filepath.Join(dir, "chr.json"), filepath.Join(dir, "home-router.json"), filepath.Join(dir, "schema.json")

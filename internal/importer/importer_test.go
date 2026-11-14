@@ -16,9 +16,6 @@ import (
 
 var update = flag.Bool("update", false, "rewrite the golden files of home-router's import")
 
-// exportRouter serves what a router prints over REST for the items of an export: each add line
-// is an item with its arguments, each set [ find ... ] line sets a built-in item with the find
-// values, and set lines of singletons are the singleton's values. Yes/no print as true/false.
 func exportRouter(t *testing.T, cmds []command) *client.Client {
 	t.Helper()
 	w, err := newWorld()
@@ -68,7 +65,7 @@ func exportRouter(t *testing.T, cmds []command) *client.Client {
 			if dn, ok := it["default-name"]; ok {
 				it["name"] = dn
 			} else if it["default"] == "true" && w.byPath[c.Path].resource.Kind == "list" {
-				it["name"] = "default" // RouterOS names default items so
+				it["name"] = "default"
 			}
 		}
 		for _, a := range c.Args {
@@ -96,10 +93,6 @@ func exportRouter(t *testing.T, cmds []command) *client.Client {
 	return c
 }
 
-// TestImportHomeRouter imports home-router's whole export, hardware menus included (LTE, wifi radios,
-// the switch chip), from a router that prints its items, and compares the module and import
-// blocks with the committed module/tests/home-router.imported.nix and home-router.imports.tf.json, which
-// module/tests evaluates through the bridge.
 func TestImportHomeRouter(t *testing.T) {
 	export, err := os.ReadFile("../../module/tests/home-router.export.rsc")
 	if err != nil {
@@ -132,7 +125,7 @@ func TestImportHomeRouter(t *testing.T) {
 	}
 	for to, id := range map[string]string{
 		"rosform_interface_wifi.OMITTED_7F3C13":        `{"find":{"default-name":"wifi1"}}`,
-		"rosform_interface_lte.lte1":                "lte1", // fixed, still called lte1: by name
+		"rosform_interface_lte.lte1":                "lte1",
 		"rosform_ip_ipsec_profile.default":          `{"find":{"default":"true"}}`,
 		"rosform_routing_bgp_template.default":      `{"find":{"name":"default"}}`,
 		"rosform_interface_ethernet_switch.switch1": "switch1",
@@ -166,8 +159,6 @@ func TestImportHomeRouter(t *testing.T) {
 	}
 }
 
-// TestImportFixedByKey: a fixed menu keyed by something other than name (/queue/interface by
-// interface) imports as an entry keyed by that value, imported with it.
 func TestImportFixedByKey(t *testing.T) {
 	export := "/queue interface\nset ether1 queue=ethernet-default\n"
 	w, _ := newWorld()
@@ -187,7 +178,6 @@ func TestImportFixedByKey(t *testing.T) {
 	}
 }
 
-// itemsRouter serves the given items per menu over REST.
 func itemsRouter(t *testing.T, lists map[string][]client.Item) *client.Client {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
@@ -205,9 +195,6 @@ func itemsRouter(t *testing.T, lists map[string][]client.Item) *client.Client {
 	return c
 }
 
-// TestImportTableBuiltIn: RouterOS exports a changed built-in item of an ordered menu as "set
-// <number>" (the template of /ip/ipsec/policy, here after another policy); it imports as a rule
-// with find, in router order, and the import id names the item's find by its .id.
 func TestImportTableBuiltIn(t *testing.T) {
 	export := "/ip ipsec policy add action=none comment=p2 dst-address=10.3.0.0/16 src-address=10.2.0.0/16\n" +
 		"/ip ipsec policy set 1 comment=tmpl dst-address=192.0.2.10/8 src-address=192.0.2.10/8\n"
@@ -245,8 +232,6 @@ func TestImportTableBuiltIn(t *testing.T) {
 	}
 }
 
-// TestImportUnset: properties an export writes as unset (!name) import as rosform.unset, and the
-// import ids name them so the first plan after the import is empty.
 func TestImportUnset(t *testing.T) {
 	export := "/interface wireguard peers add allowed-address=10.6.0.2/32 !client-listen-port interface=wg1 name=peer1 public-key=\"k1\"\n" +
 		"/ip dhcp-client add !dhcp-options disabled=yes interface=ether1 name=c9\n" +

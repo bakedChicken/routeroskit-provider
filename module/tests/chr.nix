@@ -1,6 +1,3 @@
-# M5 on CHR: chr-model.nix rendered by the module is imported into a factory CHR 7.25, and the
-# router then holds every entry of the desired-state document, found by its identity.
-#   nix build --impure --expr '... import ./module/tests/chr.nix { inherit pkgs chrImage; }'
 {
   pkgs,
   chrImage,
@@ -69,7 +66,6 @@ in
                   continue
               items = chr_rest("GET", path[1:])
               if menu["ordered"]:
-                  # Built-in items count only where an entry selects them with find.
                   finds = [e["identity"]["where"] for e in menu["entries"] if e["identity"]["by"] == "find"]
                   selected = lambda i: any(all(norm(i.get(k)) == norm(v) for k, v in w.items()) for w in finds)
                   builtin = lambda i: i.get("default") == "true" or i.get("builtin") == "true" or "default-name" in i

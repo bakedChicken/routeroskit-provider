@@ -71,8 +71,6 @@ func TestParseErrors(t *testing.T) {
 	}
 }
 
-// TestWriteToRoundTrips checks that the text form written by WriteTo parses to the same
-// recording.
 func TestWriteToRoundTrips(t *testing.T) {
 	rec := NewRecording()
 	if err := rec.Parse(strings.NewReader(sample)); err != nil {
@@ -124,7 +122,7 @@ func TestScript(t *testing.T) {
 			t.Errorf("script lacks %q", want)
 		}
 	}
-	// Only read-only requests: the script must not touch configuration.
+
 	for _, bad := range []string{" add ", " remove", "/system", "/ip "} {
 		if strings.Contains(s, bad) {
 			t.Errorf("script contains %q", bad)
@@ -139,8 +137,6 @@ func TestScript(t *testing.T) {
 	}
 }
 
-// TestWriteToReferencesRepeats checks that a syntax or completion list written before is
-// written as an R or F reference, as the script does.
 func TestWriteToReferencesRepeats(t *testing.T) {
 	rec := NewRecording()
 	rec.Args["a,add"] = []string{"x", "y"}

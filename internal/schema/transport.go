@@ -11,21 +11,16 @@ import (
 	"strings"
 )
 
-// A Recorder walks a router's command tree with read-only /console/inspect requests.
 type Recorder interface {
-	// Record walks the tree below each root (inspect paths; "" is the whole tree).
 	Record(ctx context.Context, roots []string) (*Recording, error)
-	// Version returns the RouterOS version, such as "7.25".
+
 	Version(ctx context.Context) (string, error)
 }
 
-// SSH records through the RouterOS CLI: it runs Script over one SSH session with the system ssh
-// client and parses the output with Recording.Parse, the same parser the committed recordings
-// are built with.
 type SSH struct {
-	Destination string   // such as admin@192.0.2.1
-	Options     []string // extra ssh options, such as "-p", "2222"
-	Command     string   // ssh client; default "ssh"
+	Destination string
+	Options     []string
+	Command     string
 }
 
 func (s *SSH) run(ctx context.Context, command string) ([]byte, error) {
@@ -44,7 +39,6 @@ func (s *SSH) run(ctx context.Context, command string) ([]byte, error) {
 	return out, nil
 }
 
-// Record implements Recorder.
 func (s *SSH) Record(ctx context.Context, roots []string) (*Recording, error) {
 	out, err := s.run(ctx, Script(roots, true))
 	if err != nil {
@@ -57,7 +51,6 @@ func (s *SSH) Record(ctx context.Context, roots []string) (*Recording, error) {
 	return rec, nil
 }
 
-// Version implements Recorder.
 func (s *SSH) Version(ctx context.Context) (string, error) {
 	out, err := s.run(ctx, "/system resource print")
 	if err != nil {
@@ -66,15 +59,11 @@ func (s *SSH) Version(ctx context.Context) (string, error) {
 	return ParseResourceVersion(string(out))
 }
 
-// REST records through the REST API: POST /rest/console/inspect with {"request", "path"}.
 type REST struct {
-	BaseURL        string // such as https://192.0.2.1
+	BaseURL        string
 	User, Password string
 	Client         *http.Client
-	// SkipSyntax names arguments whose syntax is not requested. tikoci/restraml skips where,
-	// do, else, rule, command and on-error because asking crashed the REST server of older
-	// versions; RouterOS 7.25 answers all of them (nix/tests/schema.nix asks), so none are
-	// skipped by default.
+
 	SkipSyntax []string
 }
 
@@ -108,8 +97,6 @@ func (c *REST) post(ctx context.Context, path string, body any, out any) error {
 	return json.Unmarshal(data, out)
 }
 
-// inspect runs one /console/inspect request. RouterOS answers with a list of rows whose values
-// are all strings; a single row may come back as a bare object.
 func (c *REST) inspect(ctx context.Context, request, path string) ([]map[string]string, error) {
 	var raw json.RawMessage
 	if err := c.post(ctx, "/console/inspect", map[string]string{"request": request, "path": path}, &raw); err != nil {
@@ -137,7 +124,6 @@ func decodeRows(raw json.RawMessage) ([]map[string]string, error) {
 	return out, nil
 }
 
-// Version implements Recorder.
 func (c *REST) Version(ctx context.Context) (string, error) {
 	var res map[string]any
 	if err := c.post(ctx, "/system/resource/get", map[string]string{"value-name": "version"}, &res); err != nil {
@@ -150,7 +136,6 @@ func (c *REST) Version(ctx context.Context) (string, error) {
 	return "", fmt.Errorf("no version in /system/resource/get answer")
 }
 
-// Record implements Recorder. It makes the same requests as Script, one HTTP call each.
 func (c *REST) Record(ctx context.Context, roots []string) (*Recording, error) {
 	return walk(ctx, c.inspect, roots, c.SkipSyntax)
 }
@@ -164,7 +149,6 @@ func join(p, name string) string {
 	return p + "," + name
 }
 
-// walk mirrors Script on top of single inspect requests.
 func walk(ctx context.Context, inspect inspectFunc, roots []string, skipSyntax []string) (*Recording, error) {
 	rec := NewRecording()
 	queue := append([]string{}, roots...)
@@ -241,7 +225,7 @@ func walk(ctx context.Context, inspect inspectFunc, roots []string, skipSyntax [
 					for _, s := range srows {
 						var nested int
 						_, _ = fmt.Sscan(s["nested"], &nested)
-						// The NUL bytes of "routing filter rule add rule" become spaces, as in Parse.
+
 						syn = append(syn, SyntaxRow{
 							Nested: nested, NoNorm: s["nonorm"] == "true", SymbolType: s["symbol-type"],
 							Symbol: strings.ReplaceAll(s["symbol"], "\x00", " "), Text: strings.ReplaceAll(s["text"], "\x00", " "),

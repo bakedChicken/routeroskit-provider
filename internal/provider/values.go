@@ -10,10 +10,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
-// values maps Terraform attribute names to values: one resource, or one rule of a table.
 type values map[string]attr.Value
 
-// attrType is the Terraform type of a property.
 func (p prop) attrType() attr.Type {
 	if p.Bool {
 		return types.BoolType
@@ -21,7 +19,6 @@ func (p prop) attrType() attr.Type {
 	return types.StringType
 }
 
-// null is the property's null value.
 func (p prop) null() attr.Value {
 	if p.Bool {
 		return types.BoolNull()
@@ -29,7 +26,6 @@ func (p prop) null() attr.Value {
 	return types.StringNull()
 }
 
-// unknown is the property's unknown value.
 func (p prop) unknown() attr.Value {
 	if p.Bool {
 		return types.BoolUnknown()
@@ -37,8 +33,6 @@ func (p prop) unknown() attr.Value {
 	return types.StringUnknown()
 }
 
-// fromRouter turns what RouterOS printed into a Terraform value; a missing property is null.
-// Booleans read true/yes and false/no; anything else in a boolean property is null.
 func (p prop) fromRouter(it client.Item) attr.Value {
 	v, ok := it[p.Name]
 	if !ok {
@@ -56,8 +50,6 @@ func (p prop) fromRouter(it client.Item) attr.Value {
 	return types.StringValue(v)
 }
 
-// toRouter turns a known, non-null Terraform value into what RouterOS takes; ok is false for
-// null and unknown values (not managed).
 func toRouter(v attr.Value) (s string, ok bool) {
 	if v == nil || v.IsNull() || v.IsUnknown() {
 		return "", false
@@ -74,13 +66,8 @@ func toRouter(v attr.Value) (s string, ok bool) {
 	return "", false
 }
 
-// managed reports whether a value is set in the configuration (not null).
 func managed(v attr.Value) bool { return v != nil && !v.IsNull() }
 
-// raw records what RouterOS printed for each managed property right after an apply: property
-// name to value, null when RouterOS did not print it. Read keeps the configured spelling of a
-// value while RouterOS still prints what it printed then, so a value RouterOS normalises (a
-// duration, an address) does not show up as a change; anything else RouterOS prints is drift.
 type raw map[string]*string
 
 func recordRaw(props []prop, cfg values, it client.Item) raw {
@@ -98,7 +85,6 @@ func recordRaw(props []prop, cfg values, it client.Item) raw {
 	return r
 }
 
-// unchanged reports whether RouterOS still prints what was recorded for property p.
 func (r raw) unchanged(p prop, it client.Item) bool {
 	rec, ok := r[p.Name]
 	if !ok {
@@ -111,8 +97,6 @@ func (r raw) unchanged(p prop, it client.Item) bool {
 	return printed && *rec == v
 }
 
-// refresh returns the value of p as read from RouterOS: the prior value while RouterOS prints
-// what was recorded after the last apply, otherwise what RouterOS prints now.
 func refresh(p prop, prior attr.Value, r raw, it client.Item) attr.Value {
 	if prior != nil && !prior.IsUnknown() && r.unchanged(p, it) {
 		return prior
@@ -120,7 +104,6 @@ func refresh(p prop, prior attr.Value, r raw, it client.Item) attr.Value {
 	return p.fromRouter(it)
 }
 
-// routerArgs collects the managed values of cfg as RouterOS arguments.
 func routerArgs(props []prop, cfg values) map[string]string {
 	args := map[string]string{}
 	for _, p := range props {
@@ -131,12 +114,10 @@ func routerArgs(props []prop, cfg values) map[string]string {
 	return args
 }
 
-// getter is tfsdk.Config, tfsdk.Plan and tfsdk.State.
 type getter interface {
 	Get(ctx context.Context, target any) diag.Diagnostics
 }
 
-// readObject reads a whole resource as attribute values.
 func readObject(ctx context.Context, g getter) (values, diag.Diagnostics) {
 	var obj types.Object
 	diags := g.Get(ctx, &obj)
@@ -146,10 +127,8 @@ func readObject(ctx context.Context, g getter) (values, diag.Diagnostics) {
 	return obj.Attributes(), diags
 }
 
-// privateKey is the key under which resources keep their private data.
 const privateKey = "rosform"
 
-// privateGetter is the private state of a request.
 type privateGetter interface {
 	GetKey(ctx context.Context, key string) ([]byte, diag.Diagnostics)
 }

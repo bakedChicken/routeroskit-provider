@@ -1,10 +1,3 @@
-// Command rosform-import reads a RouterOS router over REST and writes its configuration as a
-// rosform Nix module and as OpenTofu import blocks that adopt every item into state:
-//
-//	ROSFORM_PASSWORD=... rosform-import -url https://192.0.2.1 -username admin \
-//	  -nix router.nix -imports imports.tf.json
-//
-// It only reads: the export it takes is written to a file on the router, read and removed.
 package main
 
 import (

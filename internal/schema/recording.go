@@ -11,23 +11,6 @@ import (
 	"strings"
 )
 
-// A Recording holds the raw answers of /console/inspect for part of the command tree, keyed by
-// inspect path (comma-separated, such as "ip,address,add,interface"). Both transports produce one,
-// and its text form (WriteTo, Parse) is what the fixtures under testdata hold.
-//
-// The text form is line based, fields separated by tabs:
-//
-//	N <path> <node-type> <child>:<node-type>...  a menu (dir or path) and its children
-//	V <path> <style>:<name>...                  completions of "<path> get value-name": the readable properties
-//	A <cmd-path> <arg>...                       the arguments of an add or set command
-//	S <arg-path>                                the syntax of an argument; one row per following line:
-//	  <nested> <nonorm> <symbol-type> <symbol> <text>
-//	R <arg-path> <other-arg-path>               the syntax is the same as that of an earlier argument
-//	E <arg-path> <style>:<value>...             completions of an argument value (enum members, keywords)
-//	F <arg-path> <other-arg-path>               the completions are the same as those of an earlier argument
-//
-// A syntax row's text may span lines; a line after an S line that is not a row continues the
-// text of the row before it.
 type Recording struct {
 	Menus      map[string]*RawMenu
 	Args       map[string][]string
@@ -38,18 +21,15 @@ type Recording struct {
 	CompRef    map[string]string
 }
 
-// A RawMenu is the answer of request=child for a dir or path node.
 type RawMenu struct {
 	NodeType string
 	Children []Child
 }
 
-// A Child is one child row of request=child.
 type Child struct {
 	Name, NodeType string
 }
 
-// A SyntaxRow is one row of request=syntax.
 type SyntaxRow struct {
 	Nested     int
 	NoNorm     bool
@@ -58,13 +38,10 @@ type SyntaxRow struct {
 	Text       string
 }
 
-// A Completion is one row of request=completion that the console shows: Style is "none" for
-// enum members and object names, "arg" for keywords such as yes, no and auto.
 type Completion struct {
 	Style, Value string
 }
 
-// NewRecording returns an empty recording.
 func NewRecording() *Recording {
 	return &Recording{
 		Menus:      map[string]*RawMenu{},
@@ -77,7 +54,6 @@ func NewRecording() *Recording {
 	}
 }
 
-// SyntaxOf returns the syntax rows of an argument, following R references.
 func (r *Recording) SyntaxOf(argPath string) ([]SyntaxRow, bool) {
 	for range 8 {
 		if rows, ok := r.Syntax[argPath]; ok {
@@ -94,18 +70,15 @@ func (r *Recording) SyntaxOf(argPath string) ([]SyntaxRow, bool) {
 
 var rowStart = regexp.MustCompile(`^\d+\t(true|false)\t`)
 
-// Parse adds the recording read from r. Lines that are not part of a recording (blank lines,
-// carriage returns) are ignored; an unknown tag is an error.
 func (r *Recording) Parse(in io.Reader) error {
 	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 0, 1<<20), 16<<20)
-	var syntaxPath string // the S block being read, if any
-	blanks := 0           // blank lines inside an S block, kept only if more text follows
+	var syntaxPath string
+	blanks := 0
 	n := 0
 	for sc.Scan() {
 		n++
-		// RouterOS 7.25 puts a NUL byte into the syntax text of "routing filter rule add
-		// rule"; it stands for a separator.
+
 		line := strings.ReplaceAll(strings.TrimRight(sc.Text(), "\r"), "\x00", " ")
 		if syntaxPath != "" {
 			if rowStart.MatchString(line) {
@@ -205,7 +178,6 @@ func (r *Recording) Parse(in io.Reader) error {
 	return nil
 }
 
-// CompletionsOf returns the value completions of an argument, following F references.
 func (r *Recording) CompletionsOf(argPath string) []Completion {
 	if ref, ok := r.CompRef[argPath]; ok {
 		return r.Completion[ref]
@@ -244,8 +216,6 @@ func parseCompletions(fields []string) ([]Completion, error) {
 	return cs, nil
 }
 
-// WriteTo writes the recording in its text form, sorted, so that a recording made over REST can
-// be stored and rebuilt like one made over SSH.
 func (r *Recording) WriteTo(w io.Writer) (int64, error) {
 	var b bytes.Buffer
 	for _, p := range sortedKeys(r.Menus) {
@@ -259,9 +229,7 @@ func (r *Recording) WriteTo(w io.Writer) (int64, error) {
 			b.WriteString("V\t" + p + completionFields(v) + "\n")
 		}
 	}
-	// Like the script, a syntax or completion list that was written before is written as a
-	// reference to its first argument (R, F), which keeps a REST recording as small as one made
-	// over SSH.
+
 	syntaxSeen, compSeen := map[string]string{}, map[string]string{}
 	for _, c := range sortedKeys(r.Args) {
 		b.WriteString("A\t" + c)
@@ -316,8 +284,6 @@ func sortedKeys[V any](m map[string]V) []string {
 
 var resourceVersion = regexp.MustCompile(`(?m)^\s*version:\s*(\S+)`)
 
-// ParseResourceVersion returns the RouterOS version from the output of /system resource print,
-// such as "7.25" from "version: 7.25 (stable)".
 func ParseResourceVersion(out string) (string, error) {
 	m := resourceVersion.FindStringSubmatch(out)
 	if m == nil {

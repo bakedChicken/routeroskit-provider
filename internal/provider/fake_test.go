@@ -14,17 +14,14 @@ import (
 	"github.com/bakedChicken/rosform/internal/client"
 )
 
-// fakeRouter is a small RouterOS REST server: list menus with add, set, unset, remove and move,
-// and singleton menus with set and unset. Booleans are stored as RouterOS prints them
-// (true/false).
 type fakeRouter struct {
 	mu         sync.Mutex
 	lists      map[string][]client.Item
 	singletons map[string]client.Item
 	next       int
-	// normalise rewrites a value as RouterOS would print it (menu, property, value).
+
 	normalise func(menu, prop, value string) string
-	// defaults are values add gives properties it is not given (menu, property, value).
+
 	defaults map[string]map[string]string
 	log      []string
 }

@@ -1,21 +1,3 @@
-// Command rosform-schema extracts the RouterOS command tree through /console/inspect and writes the
-// normalised rosform schema.
-//
-//	rosform-schema script [-shallow] [-measure] [root...]
-//	    print the RouterOS inspect script for the given roots ("ip,firewall"; none means the
-//	    whole tree); its output is a recording
-//	rosform-schema record -transport rest|ssh [connection flags] [-root r]... -o recording.txt
-//	    walk a live router (read-only inspect requests) and save the recording
-//	rosform-schema build -resource resource.txt -o schema.json recording...
-//	    build the schema from recordings, offline
-//	rosform-schema extract -transport rest|ssh [connection flags] [-source name] [-recording recording.txt] -o schema.json
-//	    record and build in one go
-//	rosform-schema merge -o schema.json base.json extra.json...
-//	    add the menus only the extra schemas have to base (packages the base router lacks)
-//	rosform-schema diff [-merged schema.json] schema.json reference.json
-//	    list what the reference has that the schema lacks or has otherwise; fails when a menu,
-//	    command or property is missing, unless the merged schema takes it from the reference's
-//	    router
 package main
 
 import (
@@ -119,7 +101,7 @@ func (c *conn) recorder() (schema.Recorder, error) {
 		}
 		hc := &http.Client{Timeout: c.timeout}
 		if c.insecure {
-			hc.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} //nolint:gosec // opt-in for test VMs
+			hc.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} //nolint:gosec
 		}
 		var skip []string
 		if c.skipSyntax != "" {
@@ -296,8 +278,7 @@ func runDiff(args []string, stdout io.Writer) error {
 			return err
 		}
 	}
-	// A missing menu, command or property is allowed when the merged schema takes it from the
-	// reference's router.
+
 	allowed := func(d schema.Difference) bool {
 		if merged == nil {
 			return false
@@ -323,7 +304,7 @@ func runDiff(args []string, stdout io.Writer) error {
 		mark := " "
 		switch {
 		case d.Missing() && allowed(d):
-			mark = "~" // missing, taken from the reference in the merged schema
+			mark = "~"
 		case d.Missing():
 			mark = "!"
 			failed++

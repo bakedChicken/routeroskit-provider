@@ -22,16 +22,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
-// itemResource manages a singleton menu, or one item of a list, fixed or unkeyed menu.
-//
-// An item is found
-//   - by find, when the configuration sets it: the one item whose properties have the given
-//     values. Such an item exists already (a default or built-in one): create adopts it and
-//     destroy leaves it;
-//   - else by its key (list and fixed menus: the name);
-//   - else (unkeyed menus) by its RouterOS .id, kept in private state, and when that item is gone
-//     or no longer has the recorded values while exactly one other item has them (the ids changed,
-//     after a reboot), by the values recorded at the last apply or import.
 type itemResource struct {
 	spec   *menuSpec
 	client *client.Client
@@ -43,12 +33,11 @@ var (
 	_ resource.ResourceWithValidateConfig = (*itemResource)(nil)
 )
 
-// itemPrivate is the private state of an item resource.
 type itemPrivate struct {
 	Raw raw `json:"raw,omitempty"`
-	// ID is the RouterOS .id of an unkeyed item.
+
 	ID string `json:"id,omitempty"`
-	// Where are the values an imported unkeyed item was found by, until an apply records Raw.
+
 	Where map[string]string `json:"where,omitempty"`
 }
 
@@ -64,7 +53,6 @@ func (r *itemResource) Configure(_ context.Context, req resource.ConfigureReques
 
 func (r *itemResource) isKey(p prop) bool { return r.spec.Key != nil && r.spec.Key.Name == p.Name }
 
-// hasFind reports whether the resource has the find attribute: every resource but singletons.
 func (r *itemResource) hasFind() bool { return r.spec.Kind != kindSingleton }
 
 func (r *itemResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
@@ -125,10 +113,6 @@ func resourceDescription(s *menuSpec) string {
 	return d + " Properties not set in the configuration are not managed: they show what the router has."
 }
 
-// itemAttribute is the schema of one property of an item resource. Settable properties are
-// Optional and Computed: a property the configuration leaves out keeps the router's value (see
-// keepUnset); read-only properties are Computed, planned by keepReadOnly. The key is optional
-// because find may identify the item instead; changing a configured key replaces the resource.
 func itemAttribute(spec *menuSpec, p prop, key bool) schema.Attribute {
 	desc := "RouterOS property " + p.Name + "."
 	switch {
@@ -158,9 +142,6 @@ func itemAttribute(spec *menuSpec, p prop, key bool) schema.Attribute {
 	}
 }
 
-// keepUnset plans the prior value for a property the configuration leaves out, so that leaving a
-// property out never plans a change: rosform does not manage it. A property the configuration
-// lists in unset is planned to have no value.
 type keepUnset struct{ name string }
 
 func (keepUnset) Description(context.Context) string {
@@ -169,7 +150,6 @@ func (keepUnset) Description(context.Context) string {
 
 func (k keepUnset) MarkdownDescription(ctx context.Context) string { return k.Description(ctx) }
 
-// unsetInConfig reports whether the configuration lists the property in unset.
 func (k keepUnset) unsetInConfig(ctx context.Context, cfg tfsdk.Config) bool {
 	var set types.Set
 	if d := cfg.GetAttribute(ctx, path.Root("unset"), &set); d.HasError() {
@@ -198,20 +178,13 @@ func (k keepUnset) PlanModifyBool(ctx context.Context, req planmodifier.BoolRequ
 	}
 }
 
-// keepReadOnly plans the value in state for a read-only property on an update that cannot change
-// it, instead of "known after apply": always for the properties an item has for its lifetime
-// (dynamic, default, builtin, default-name), and for every read-only property when the update
-// sets only properties that change nothing else (comment). Apply then keeps the state's value
-// (state takes known planned values), and the next refresh reads the router's.
 type keepReadOnly struct {
 	spec *menuSpec
 	name string
 }
 
-// lifetimeProps are read-only properties fixed for an item's lifetime.
 var lifetimeProps = []string{"dynamic", "default", "builtin", "default-name"}
 
-// inertProps are settable properties whose change changes no other value of the item.
 var inertProps = []string{"comment"}
 
 func (keepReadOnly) Description(context.Context) string {
@@ -220,7 +193,6 @@ func (keepReadOnly) Description(context.Context) string {
 
 func (k keepReadOnly) MarkdownDescription(ctx context.Context) string { return k.Description(ctx) }
 
-// keep reports whether the update from state to cfg leaves the property's value as it is.
 func (k keepReadOnly) keep(cfg, state values) bool {
 	if slices.Contains(lifetimeProps, k.name) {
 		return true
@@ -261,8 +233,6 @@ func (k keepReadOnly) PlanModifyBool(ctx context.Context, req planmodifier.BoolR
 	}
 }
 
-// ValidateConfig requires the key or find on list and fixed items, and no property both set and
-// unset.
 func (r *itemResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
 	cfg, d := readObject(ctx, req.Config)
 	resp.Diagnostics.Append(d...)
@@ -288,14 +258,10 @@ func (r *itemResource) checkClient(diags *diag.Diagnostics) bool {
 	return true
 }
 
-// builtIn reports whether an item is part of RouterOS rather than of the configuration: a
-// default item, a built-in one, or a hardware interface. Built-in items are adopted, never
-// added or removed.
 func builtIn(it client.Item) bool {
 	return it["default"] == "true" || it["builtin"] == "true" || it["default-name"] != ""
 }
 
-// sameValue compares a value RouterOS printed with a wanted one; yes/true and no/false are equal.
 func sameValue(have, want string) bool {
 	norm := func(s string) string {
 		switch s {
@@ -309,7 +275,6 @@ func sameValue(have, want string) bool {
 	return norm(have) == norm(want)
 }
 
-// matchesWhere reports whether the item has every value of where.
 func matchesWhere(it client.Item, where map[string]string) bool {
 	for k, v := range where {
 		have, ok := it[k]
@@ -320,7 +285,6 @@ func matchesWhere(it client.Item, where map[string]string) bool {
 	return true
 }
 
-// findOf returns the find attribute of a configuration or state; nil when it is not set.
 func findOf(v values) map[string]string {
 	m, ok := v["find"].(types.Map)
 	if !ok || m.IsNull() || m.IsUnknown() {
@@ -351,8 +315,6 @@ func whereString(where map[string]string) string {
 	return b.String()
 }
 
-// candidates lists the items an item resource may stand for: every item of the menu, without
-// dynamic items unless find selects (built-in interface lists are dynamic).
 func (r *itemResource) candidates(ctx context.Context, withDynamic bool) ([]client.Item, error) {
 	items, err := r.client.List(ctx, r.spec.Path)
 	if err != nil {
@@ -367,8 +329,6 @@ func (r *itemResource) candidates(ctx context.Context, withDynamic bool) ([]clie
 	return out, nil
 }
 
-// locate returns the item a resource stands for, or nil when there is none. v holds the key and
-// find (configuration or state); priv locates unkeyed items.
 func (r *itemResource) locate(ctx context.Context, v values, priv itemPrivate) (client.Item, error) {
 	if r.spec.Kind == kindSingleton {
 		return r.client.Get(ctx, r.spec.Path)
@@ -389,7 +349,7 @@ func (r *itemResource) locate(ctx context.Context, v values, priv itemPrivate) (
 		return r.one(items, func(it client.Item) bool { v, ok := it[r.spec.Key.Name]; return ok && v == key },
 			fmt.Sprintf("%s=%q", r.spec.Key.Name, key))
 	}
-	// Unkeyed: by .id, checked against the recorded values; else by the recorded values.
+
 	recorded := func(it client.Item) bool {
 		if len(priv.Raw) > 0 {
 			for name := range priv.Raw {
@@ -413,9 +373,9 @@ func (r *itemResource) locate(ctx context.Context, v values, priv itemPrivate) (
 	}
 	switch {
 	case byID != nil && (recorded(byID) || len(others) != 1):
-		return byID, nil // the item, possibly with values changed outside rosform
+		return byID, nil
 	case len(others) == 1:
-		return others[0], nil // the ids changed (a reboot)
+		return others[0], nil
 	case len(others) > 1:
 		return nil, fmt.Errorf("%d items of %s have the recorded values; set comment or another value to tell them apart", len(others), r.spec.Path)
 	}
@@ -446,8 +406,6 @@ func (r *itemResource) keyValue(v values) string {
 	return s
 }
 
-// setArgs are the managed values an existing item is set to: create-only properties cannot be
-// given to set (changing one replaces the resource), and an empty name is never sent.
 func (r *itemResource) setArgs(cfg values) map[string]string {
 	args := routerArgs(r.spec.settable(), cfg)
 	for _, p := range r.spec.Props {
@@ -458,8 +416,6 @@ func (r *itemResource) setArgs(cfg values) map[string]string {
 	return args
 }
 
-// apply writes the managed values of cfg and returns the item as RouterOS has it afterwards, with
-// the private state that finds it again.
 func (r *itemResource) apply(ctx context.Context, cfg values, priv itemPrivate, create bool) (client.Item, itemPrivate, error) {
 	if r.spec.Kind == kindSingleton {
 		if args := routerArgs(r.spec.settable(), cfg); len(args) > 0 {
@@ -537,8 +493,6 @@ func (r *itemResource) apply(ctx context.Context, cfg values, priv itemPrivate, 
 	return it, itemPrivate{Raw: recordRaw(r.spec.settable(), cfg, it), ID: it.ID()}, nil
 }
 
-// state builds the state after an apply: planned values where the plan knows them, the router's
-// values for the rest.
 func (r *itemResource) state(plan values, it client.Item) types.Object {
 	out := map[string]attr.Value{}
 	for _, p := range r.spec.Props {
@@ -646,9 +600,6 @@ func (r *itemResource) Read(ctx context.Context, req resource.ReadRequest, resp 
 	}
 }
 
-// readItem is the state Read stores for the item it: the key as before (from the router when
-// find identifies the item), settable properties through refresh, read-only ones as RouterOS
-// prints them.
 func (r *itemResource) readItem(prior values, priv itemPrivate, it client.Item) types.Object {
 	out := map[string]attr.Value{}
 	byFind := findOf(prior) != nil
@@ -672,7 +623,6 @@ func (r *itemResource) readItem(prior values, priv itemPrivate, it client.Item) 
 
 func (r *itemResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
 	if r.spec.Kind != kindList && r.spec.Kind != kindUnkeyed {
-		// Singletons and fixed items cannot be removed; destroy forgets them and leaves the router as it is.
 		return
 	}
 	if !r.checkClient(&resp.Diagnostics) {
@@ -683,7 +633,7 @@ func (r *itemResource) Delete(ctx context.Context, req resource.DeleteRequest, r
 	var priv itemPrivate
 	resp.Diagnostics.Append(getPrivate(ctx, req.Private, &priv)...)
 	if resp.Diagnostics.HasError() || findOf(prior) != nil {
-		return // adopted items stay
+		return
 	}
 	it, err := r.locate(ctx, prior, priv)
 	if err == nil && it != nil && !builtIn(it) {
@@ -697,8 +647,6 @@ func (r *itemResource) Delete(ctx context.Context, req resource.DeleteRequest, r
 	}
 }
 
-// importID is an import id given as a JSON object: find, or the key of a keyed menu, or for
-// unkeyed menus the values that find the item; and unset, the properties that have no value.
 type importID struct {
 	Find  map[string]string
 	Where map[string]string
@@ -778,7 +726,7 @@ func (r *itemResource) ImportState(ctx context.Context, req resource.ImportState
 		return
 	}
 	if isJSON && id.Find == nil && r.spec.Key != nil && len(id.Where) == 1 && id.Where[r.spec.Key.Name] != "" {
-		// {"name": "client1", "unset": [...]}: the key.
+
 		key := id.Where[r.spec.Key.Name]
 		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), key)...)
 		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root(r.spec.Key.Attr), key)...)

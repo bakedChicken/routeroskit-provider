@@ -91,7 +91,7 @@ func TestVerbsAndPaths(t *testing.T) {
 	}
 	for i, w := range want {
 		got := (*reqs)[i]
-		// RouterOS does not decode %2A: ids must go out with a literal *.
+
 		if got != w {
 			t.Errorf("request %d = %+v, want %+v", i, got, w)
 		}

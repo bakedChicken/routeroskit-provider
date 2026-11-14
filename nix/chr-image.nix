@@ -1,5 +1,3 @@
-# MikroTik Cloud Hosted Router (CHR) disk image, x86_64, raw format.
-# The image runs unlicensed (free tier, 1 Mbit/s per interface), which is enough for tests.
 {
   fetchurl,
   stdenvNoCC,

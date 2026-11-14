@@ -1,13 +1,3 @@
-# Module options generated from a RouterOS schema (schema/README.org).
-#
-# Every menu path becomes an attribute path: /ip/firewall/filter is ip.firewall.filter.
-#   singleton           submodule of property options             ip.dns.allow-remote-requests = true;
-#   list, fixed         attrs of entries keyed by the user        ip.address.lan = { ... };
-#   list, ordered       list of entries; order is meaningful      ip.firewall.filter = [ { ... } ];
-#   none / path         namespace for child menus                 ip.firewall
-# A child menu sits under its parent, except where the parent cannot hold it (the parent is an
-# ordered list, or a singleton with a property of the child's name): then it is the parent's
-# sibling "<parent>/<child>", as in interface.bridge."port/mst-override".
 {
   lib,
   types,
@@ -28,11 +18,9 @@
   writable = m: builtins.filter (p: !(p.readOnly or false) && (builtins.elem "add" p."in" || builtins.elem "set" p."in")) (m.properties or []);
   propNames = m: map (p: p.name) (writable m);
 
-  # Children that become "<parent>/<child>" siblings instead of nesting under the parent.
   hoisted = m: c:
     isOrdered m || (m.kind == "singleton" && builtins.elem (base c.path) (propNames m));
 
-  # The attribute path of a menu in the configuration.
   location = lib.mapAttrs (p: m: let
     parent = byPath.${dirOf p} or null;
   in
@@ -71,7 +59,6 @@
       options = propOptions m // {find = findOption m;};
     };
 
-  # Options a menu contributes to its parent's submodule: itself and its hoisted children.
   innerOptions = m: lib.foldl' (acc: c: acc // menuOptions c) {} (builtins.filter (c: !(hoisted m c)) (configurableKids m));
   menuOptions = m: let
     inner = innerOptions m;
@@ -116,8 +103,6 @@
   in
     {${name} = self;} // lib.mapAttrs' (n: v: lib.nameValuePair "${name}/${n}" v) outer;
 
-  # The property that identifies an item of a fixed menu (the provider's rule): name when it is
-  # readable, else the read-only property named after the menu (/queue/interface: interface).
   fixedKey = m: let
     props = lib.listToAttrs (map (p: lib.nameValuePair p.name p) (m.properties or []));
     named = props.name or null;
@@ -138,7 +123,6 @@
 in {
   options = lib.foldl' (acc: m: acc // menuOptions m) {} topLevel;
 
-  # The menus that hold configuration, with what the renderers need to find them.
   menus = map (m:
     m
     // {

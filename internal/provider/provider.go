@@ -1,7 +1,3 @@
-// Package provider is the rosform OpenTofu/Terraform provider. Its resources are generated at run
-// time from the RouterOS schema embedded in the binary (schema/routeros-7.25.json): every
-// singleton menu, list menu, fixed menu with a name and ordered menu gets one resource
-// type, named after the menu path (/ip/firewall/filter is rosform_ip_firewall_filter).
 package provider
 
 import (
@@ -21,7 +17,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
-// Provider is the rosform provider.
 type Provider struct {
 	version string
 	specs   []menuSpec
@@ -29,16 +24,14 @@ type Provider struct {
 
 var _ provider.Provider = (*Provider)(nil)
 
-// New returns a constructor of the provider for the embedded RouterOS 7.25 schema.
 func New(version string) func() provider.Provider {
 	specs, err := embeddedSpecs()
 	if err != nil {
-		panic(err) // the embedded schema is tested; this cannot happen in a released binary
+		panic(err)
 	}
 	return func() provider.Provider { return &Provider{version: version, specs: specs} }
 }
 
-// embeddedSpecs returns the resources generated from the embedded schema.
 func embeddedSpecs() ([]menuSpec, error) {
 	s, err := loadSchema(rosschema.RouterOS725)
 	if err != nil {
@@ -117,7 +110,6 @@ func (p *Provider) Configure(ctx context.Context, req provider.ConfigureRequest,
 	password, ok3 := pick(m.Password, "ROSFORM_PASSWORD", "")
 	passwordFile, ok4 := pick(m.PasswordFile, "ROSFORM_PASSWORD_FILE", "")
 	if !ok1 || !ok2 || !ok3 || !ok4 || m.Insecure.IsUnknown() || m.Timeout.IsUnknown() {
-		// Known only at apply; resources report the missing client if they are used before.
 		return
 	}
 	if url == "" {

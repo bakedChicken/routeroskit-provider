@@ -4,18 +4,15 @@ import (
 	"encoding/json"
 )
 
-// Menu describes the resource of one RouterOS menu for programs other than the provider: the
-// importer and the Nix bridge (through ResourceMap).
 type Menu struct {
 	Path    string `json:"-"`
-	Type    string `json:"type"`          // resource type, such as rosform_ip_address
-	Kind    string `json:"kind"`          // singleton, list, fixed, unkeyed or table
-	Key     string `json:"key,omitempty"` // list and fixed: the key property (name)
+	Type    string `json:"type"`
+	Kind    string `json:"kind"`
+	Key     string `json:"key,omitempty"`
 	Ordered bool   `json:"ordered,omitempty"`
 	Props   []Prop `json:"-"`
 }
 
-// Prop is one property of a Menu.
 type Prop struct {
 	Name       string
 	Attr       string
@@ -25,7 +22,6 @@ type Prop struct {
 	Sensitive  bool
 }
 
-// Menus returns the resources the provider generates from the embedded schema, sorted by type.
 func Menus() ([]Menu, error) {
 	specs, err := embeddedSpecs()
 	if err != nil {
@@ -45,18 +41,14 @@ func Menus() ([]Menu, error) {
 	return out, nil
 }
 
-// resourceMapMenu is one menu of the resource map.
 type resourceMapMenu struct {
 	Menu
-	// Attributes maps each settable property, and the key, to its attribute name.
+
 	Attributes map[string]string `json:"attributes"`
-	// Bools are the settable properties whose attributes are booleans.
+
 	Bools []string `json:"bools"`
 }
 
-// ResourceMap is schema/routeros-7.25.resources.json: for every menu with a resource, its type,
-// kind, key and the attribute names of its settable properties. The Nix bridge reads it to write
-// OpenTofu configuration with the provider's names.
 func ResourceMap() ([]byte, error) {
 	menus, err := Menus()
 	if err != nil {

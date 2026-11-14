@@ -48,7 +48,6 @@ func TestNixString(t *testing.T) {
 	}
 }
 
-// RouterOS writes a command after a warning comment as a menu line and a command without path.
 func TestParseExportMenuLine(t *testing.T) {
 	text := "/ipv6 nd\r\n# automatic dns option advertising is not started\r\nadd advertise-dns=self interface=vlan20 !mtu\r\n"
 	cmds, problems := parseExport(text, func(p string) bool { return p == "/ipv6/nd" || p == "/ipv6" })

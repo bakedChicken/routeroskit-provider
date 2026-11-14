@@ -19,17 +19,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
-// tableResource manages a whole ordered menu (one with move, such as /ip/firewall/filter) as one
-// ordered list of rules. Apply makes the router's static items equal the list, in its order:
-// it removes items that are not in the list, sets changed ones, adds new ones and moves items
-// until the order matches. Dynamic items are neither read nor touched.
-//
-// Built-in items (the template of /ip/ipsec/policy, the main VRF of /ip/vrf) are never added or
-// removed. A rule with find selects one: apply sets its values and moves it into place like any
-// other rule. Built-in items that no rule selects are left out of the table.
-//
-// Rules carry no id in the configuration, so a rule of the configuration is matched to a rule of
-// the prior state (and through the private state to a router item) by content; see matchRules.
 type tableResource struct {
 	spec   *menuSpec
 	client *client.Client
@@ -42,7 +31,6 @@ var (
 	_ resource.ResourceWithValidateConfig = (*tableResource)(nil)
 )
 
-// ValidateConfig rejects a rule that both sets and unsets a property.
 func (r *tableResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
 	rules, ok, d := rulesOf(ctx, req.Config)
 	resp.Diagnostics.Append(d...)
@@ -57,23 +45,20 @@ func (r *tableResource) ValidateConfig(ctx context.Context, req resource.Validat
 	}
 }
 
-// tablePrivate is the private state of a table: one entry per rule in state, in the same order.
 type tablePrivate struct {
 	Rules []rulePrivate `json:"rules"`
-	// Hints come from a JSON import id, by RouterOS .id, for the first refresh after an import.
+
 	Hints map[string]ruleHint `json:"hints,omitempty"`
 }
 
-// ruleHint says what an import id knows of a rule that the router cannot tell: the find that
-// selects a built-in item, and the properties unset on purpose (an export's !name).
 type ruleHint struct {
 	Find  map[string]string `json:"find,omitempty"`
 	Unset []string          `json:"unset,omitempty"`
 }
 
 type rulePrivate struct {
-	ID  string `json:"id"`            // RouterOS .id of the item
-	Raw raw    `json:"raw,omitempty"` // see raw
+	ID  string `json:"id"`
+	Raw raw    `json:"raw,omitempty"`
 }
 
 func (r *tableResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -86,8 +71,6 @@ func (r *tableResource) Configure(_ context.Context, req resource.ConfigureReque
 	}
 }
 
-// props are the rule properties: the settable ones. Read-only properties (counters) are left
-// out of tables, since they would change the rules list on every refresh.
 func (r *tableResource) props() []prop { return r.spec.settable() }
 
 func (r *tableResource) ruleType() types.ObjectType {
@@ -142,7 +125,6 @@ func (r *tableResource) checkClient(diags *diag.Diagnostics) bool {
 	return true
 }
 
-// rulesOf reads the rules attribute; ok is false when the list is unknown.
 func rulesOf(ctx context.Context, g getter) (rules []values, ok bool, diags diag.Diagnostics) {
 	var list types.List
 	diags = g.(interface {
@@ -170,17 +152,6 @@ func (r *tableResource) rulesValue(rules []values) types.List {
 	return types.ListValueMust(rt, elems)
 }
 
-// matchRules pairs each configured rule with a prior rule (index into prior) or -1 for a new one.
-// A rule with find only matches a prior rule with the same find, a rule without find only one
-// without.
-//
-//  1. Content: a prior rule matches when it has every value the configured rule sets. Rules that
-//     set more properties are matched first, so a general rule does not take a specific rule's
-//     partner; among equals, the first unused prior rule in order wins.
-//  2. Comment: a configured rule still unmatched takes an unmatched prior rule with the same
-//     comment (and the same create-only values); it is updated in place, keeping its counters.
-//
-// Everything else is new; unmatched prior rules are removed.
 func matchRules(props []prop, cfg, prior []values) []int {
 	match := make([]int, len(cfg))
 	for i := range match {
@@ -235,7 +206,6 @@ func matchRules(props []prop, cfg, prior []values) []int {
 	return match
 }
 
-// sameFind reports whether two rules have the same find, or neither has one.
 func sameFind(a, b values) bool {
 	fa, fb := findOf(a), findOf(b)
 	if (fa == nil) != (fb == nil) || len(fa) != len(fb) {
@@ -249,7 +219,6 @@ func sameFind(a, b values) bool {
 	return true
 }
 
-// covers reports whether prior has every value cfg sets, among the properties sel selects.
 func covers(props []prop, cfg, prior values, sel func(prop) bool) bool {
 	for _, p := range props {
 		v := cfg[p.Attr]
@@ -263,9 +232,6 @@ func covers(props []prop, cfg, prior values, sel func(prop) bool) bool {
 	return true
 }
 
-// ModifyPlan plans every rule property the configuration leaves out as the value of the matched
-// prior rule, so leaving a property out never plans a change; for a new rule it is unknown until
-// apply reads it back.
 func (r *tableResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
 	if req.Plan.Raw.IsNull() {
 		return
@@ -309,7 +275,6 @@ func (r *tableResource) plannedRules(cfg, prior []values) []values {
 	return planned
 }
 
-// list lists the items of the menu that are not dynamic, built-in ones included, in router order.
 func (r *tableResource) list(ctx context.Context) ([]client.Item, error) {
 	items, err := r.client.List(ctx, r.spec.Path)
 	if err != nil {
@@ -324,8 +289,6 @@ func (r *tableResource) list(ctx context.Context) ([]client.Item, error) {
 	return out, nil
 }
 
-// apply reconciles the router's table with the configured rules and returns the new rules state
-// and private state.
 func (r *tableResource) apply(ctx context.Context, cfg, plan, prior []values, priv tablePrivate) ([]values, tablePrivate, error) {
 	props := r.props()
 	match := matchRules(props, cfg, prior)
@@ -386,8 +349,7 @@ func (r *tableResource) apply(ctx context.Context, cfg, plan, prior []values, pr
 			ids[i] = added.ID()
 			continue
 		}
-		// Send only what differs: a value RouterOS prints as it did after the last apply that
-		// set the same configured value counts as equal (protocol=6 prints as tcp).
+
 		cur, j := byID[ids[i]], match[i]
 		for _, p := range props {
 			have, ok := toRouter(p.fromRouter(cur))
@@ -459,9 +421,6 @@ func (r *tableResource) apply(ctx context.Context, cfg, plan, prior []values, pr
 	return rules, next, nil
 }
 
-// reorder moves items until the wanted items are in the order of ids. For each position from the
-// top, the wanted item is moved in front of the wanted item that is there; items that are not
-// wanted (built-in items no rule selects) stay where they are among them.
 func (r *tableResource) reorder(ctx context.Context, ids []string) error {
 	items, err := r.list(ctx)
 	if err != nil {
@@ -537,10 +496,6 @@ func (r *tableResource) Update(ctx context.Context, req resource.UpdateRequest, 
 	r.write(ctx, req.Config, req.Plan, req.State, req.Private, &resp.State, resp.Private, &resp.Diagnostics)
 }
 
-// Read lists the static items in router order. An item known from the private state (by .id, or,
-// when ids changed, by the values recorded at the last apply) keeps the configured spelling of
-// values RouterOS still prints as recorded; any other item enters state with all values the
-// router prints, so the next plan removes it, or, after import, shows it.
 func (r *tableResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
 	if !r.checkClient(&resp.Diagnostics) {
 		return
@@ -563,9 +518,6 @@ func (r *tableResource) Read(ctx context.Context, req resource.ReadRequest, resp
 	resp.Diagnostics.Append(setPrivate(ctx, resp.Private, next)...)
 }
 
-// readRules turns the items into the rules state; see Read. A built-in item enters the state
-// only as a rule with find: the prior rule whose find selects it, or, after an import, the one
-// the import id names.
 func (r *tableResource) readRules(items []client.Item, prior []values, priv tablePrivate) ([]values, tablePrivate) {
 	props := r.props()
 	known := len(priv.Rules) == len(prior)
@@ -619,7 +571,7 @@ func (r *tableResource) readRules(items []client.Item, prior []values, priv tabl
 		case j >= 0:
 		case hinted && hint.Find != nil:
 		case builtIn(it):
-			continue // no rule selects it
+			continue
 		default:
 			j = find(it)
 		}
@@ -661,7 +613,6 @@ func (r *tableResource) readRules(items []client.Item, prior []values, priv tabl
 	return rules, next
 }
 
-// stringMap is a map of strings as a Terraform map value.
 func stringMap(m map[string]string) types.Map {
 	elems := map[string]attr.Value{}
 	for k, v := range m {
@@ -670,7 +621,6 @@ func stringMap(m map[string]string) types.Map {
 	return types.MapValueMust(types.StringType, elems)
 }
 
-// Delete removes every static item but the built-in ones: the resource owns the whole table.
 func (r *tableResource) Delete(ctx context.Context, _ resource.DeleteRequest, resp *resource.DeleteResponse) {
 	if !r.checkClient(&resp.Diagnostics) {
 		return
@@ -692,17 +642,11 @@ func (r *tableResource) Delete(ctx context.Context, _ resource.DeleteRequest, re
 	}
 }
 
-// tableImportID is a JSON import id of a table: the menu path and, by RouterOS .id, what the
-// router cannot tell of a rule: {"path": "/ip/ipsec/policy", "rules": {"*FFFFFF": {"find":
-// {"default": "true"}}}}, {"path": "/interface/wireguard/peers", "rules": {"*1": {"unset":
-// ["client-listen-port"]}}}.
 type tableImportID struct {
 	Path  string              `json:"path"`
 	Rules map[string]ruleHint `json:"rules"`
 }
 
-// ImportState takes the menu path, with or without slashes at either end (/ip/firewall/filter),
-// or a JSON object with the path and hints for rules (tableImportID).
 func (r *tableResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
 	id := tableImportID{Path: req.ID}
 	if strings.HasPrefix(strings.TrimSpace(req.ID), "{") {

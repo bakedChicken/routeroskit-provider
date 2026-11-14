@@ -9,77 +9,60 @@ import (
 	"strings"
 )
 
-// FormatVersion is the version of the schema file format; it changes when a field changes meaning.
 const FormatVersion = 1
 
-// Schema is the normalised command tree of one RouterOS version.
 type Schema struct {
 	Format   int    `json:"format"`
 	RouterOS string `json:"routeros"`
 	Menus    []Menu `json:"menus"`
 }
 
-// A Menu is a dir or path node of the command tree, such as /ip/address.
 type Menu struct {
-	Path     string `json:"path"`     // /ip/address
-	NodeType string `json:"nodeType"` // dir or path
-	// Source names the router the menu was recorded on, such as "chr" or "home-router": a schema
-	// merged from several recordings (see Merge) says where each menu came from.
+	Path     string `json:"path"`
+	NodeType string `json:"nodeType"`
+
 	Source string `json:"source,omitempty"`
-	// Kind is "list" (add and remove), "singleton" (set without numbers), "fixed" (set with
-	// numbers but no add: a fixed set of items such as /interface/ethernet) or "none".
+
 	Kind     string   `json:"kind"`
-	Ordered  bool     `json:"ordered,omitempty"` // has move: rule order matters
+	Ordered  bool     `json:"ordered,omitempty"`
 	Commands []string `json:"commands,omitempty"`
-	Menus    []string `json:"menus,omitempty"` // child menus, by name
-	// CommandSources names the router of each command that Merge added from another router.
+	Menus    []string `json:"menus,omitempty"`
+
 	CommandSources map[string]string `json:"commandSources,omitempty"`
 	Properties     []Property        `json:"properties,omitempty"`
 }
 
-// A Property is a value of the items of a menu: an argument of add or set, or a value that get
-// returns.
 type Property struct {
 	Name string `json:"name"`
-	// Source names the router the property was recorded on when Merge added it from another
-	// router than its menu's.
+
 	Source string `json:"source,omitempty"`
-	// In lists where the property appears: "add", "get" (readable) and "set".
+
 	In []string `json:"in"`
-	// ReadOnly: readable, not settable. CreateOnly: given to add, not to set, in a menu that
-	// has set. WriteOnly: settable, not readable (secrets, actions).
+
 	ReadOnly   bool `json:"readOnly,omitempty"`
 	CreateOnly bool `json:"createOnly,omitempty"`
 	WriteOnly  bool `json:"writeOnly,omitempty"`
-	// Type is bool, enum, int, string, duration, ipv4, ipv4-prefix, ipv4-range, ipv6,
-	// ipv6-prefix, mac, union (see Types) or unknown (inspect gives no syntax).
+
 	Type  string   `json:"type"`
 	Types []string `json:"types,omitempty"`
 	Min   *Number  `json:"min,omitempty"`
 	Max   *Number  `json:"max,omitempty"`
-	// Values are the members of a closed enum. Suggestions are values the console completes
-	// for an open type; on a configured router they include object names (interfaces,
-	// address lists). Keywords are special values such as auto or unlimited.
+
 	Values      []string `json:"values,omitempty"`
 	Suggestions []string `json:"suggestions,omitempty"`
 	Keywords    []string `json:"keywords,omitempty"`
-	Negatable   bool     `json:"negatable,omitempty"` // accepts a leading !
-	Multiple    bool     `json:"multiple,omitempty"`  // a comma-separated list
-	// Syntax is the inspect syntax, one entry per row that defines a form:
-	// "<indent><Symbol>: <text>".
+	Negatable   bool     `json:"negatable,omitempty"`
+	Multiple    bool     `json:"multiple,omitempty"`
+
 	Syntax []string `json:"syntax,omitempty"`
 }
 
-// Number is a decimal integer kept as written, so 64-bit bounds survive JSON.
 type Number string
 
-// MarshalJSON writes the number as a JSON number.
 func (n Number) MarshalJSON() ([]byte, error) { return []byte(n), nil }
 
-// UnmarshalJSON reads a JSON number.
 func (n *Number) UnmarshalJSON(b []byte) error { *n = Number(b); return nil }
 
-// number normalises a decimal integer ("00" becomes "0").
 func number(s string) Number {
 	n, ok := new(big.Int).SetString(s, 10)
 	if !ok {
@@ -88,16 +71,13 @@ func number(s string) Number {
 	return Number(n.String())
 }
 
-// metaArgs are arguments of add and set that address items rather than set properties.
 var metaArgs = map[string]bool{"numbers": true, "copy-from": true, "place-before": true}
 
-// Build normalises a recording into a schema. The result is deterministic: menus and properties
-// are sorted by name.
 func Build(version string, rec *Recording) *Schema {
 	s := &Schema{Format: FormatVersion, RouterOS: version, Menus: []Menu{}}
 	for _, p := range sortedKeys(rec.Menus) {
 		if p == "" {
-			continue // the root: scripting commands
+			continue
 		}
 		s.Menus = append(s.Menus, buildMenu(p, rec.Menus[p], rec))
 	}
@@ -164,7 +144,7 @@ func buildMenu(p string, raw *RawMenu, rec *Recording) Menu {
 		prop.ReadOnly = lists["get"] && !lists["add"] && !lists["set"]
 		prop.CreateOnly = lists["add"] && !lists["set"] && cmds["set"]
 		prop.WriteOnly = !lists["get"] && cmds["get"] && (lists["add"] || lists["set"])
-		// The syntax of set wins: it is what changes an existing item.
+
 		argPath := p + ",set," + name
 		if !lists["set"] {
 			argPath = p + ",add," + name
@@ -199,14 +179,12 @@ var (
 	multipleRE = regexp.MustCompile(`\[,|,[A-Za-z]+\*\]|max \d+ times`)
 )
 
-// typeProperty derives the type of a property from its syntax rows and value completions.
 func typeProperty(p *Property, rows []SyntaxRow, comps []Completion) {
 	kinds := map[string]bool{}
 	hasText := false
 	for i, r := range rows {
 		text := strings.TrimSpace(r.Text)
-		// An explanation that names a value (an enum member, an object) describes it; it is
-		// not a form.
+
 		describes := r.SymbolType == "explanation" && r.Symbol != "" && r.Nested > 0
 		if text != "" && !describes {
 			hasText = true
@@ -294,7 +272,6 @@ func syntaxLine(r SyntaxRow) string {
 	return strings.TrimRight(line+strings.Join(strings.Fields(r.Text), " "), " ")
 }
 
-// WriteTo writes the schema as indented JSON with a trailing newline.
 func (s *Schema) WriteTo(w io.Writer) (int64, error) {
 	b, err := json.MarshalIndent(s, "", " ")
 	if err != nil {
@@ -304,7 +281,6 @@ func (s *Schema) WriteTo(w io.Writer) (int64, error) {
 	return int64(n), err
 }
 
-// Menu returns the menu with the given slash path, such as /ip/address.
 func (s *Schema) Menu(path string) (*Menu, bool) {
 	i := sort.Search(len(s.Menus), func(i int) bool { return s.Menus[i].Path >= path })
 	if i < len(s.Menus) && s.Menus[i].Path == path {
@@ -313,7 +289,6 @@ func (s *Schema) Menu(path string) (*Menu, bool) {
 	return nil, false
 }
 
-// Property returns the property with the given name.
 func (m *Menu) Property(name string) (*Property, bool) {
 	for i := range m.Properties {
 		if m.Properties[i].Name == name {

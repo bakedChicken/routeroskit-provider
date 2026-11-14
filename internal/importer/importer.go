@@ -18,39 +18,32 @@ import (
 	embedded "github.com/bakedChicken/rosform/schema"
 )
 
-// Import is one OpenTofu import block.
 type Import struct {
 	To string `json:"to"`
 	ID string `json:"id"`
 }
 
-// Result is what Run writes.
 type Result struct {
-	// Nix is the router's configuration as a rosform module.
 	Nix string
-	// Imports are the import blocks that adopt every item of Nix into OpenTofu state.
+
 	Imports []Import
-	// Menus lists every menu of the export with what happened to it: imported, or skipped and why.
+
 	Menus []MenuReport
-	// Problems are export lines or values that could not be imported.
+
 	Problems []string
 }
 
-// MenuReport says what Run did with one menu of the export.
 type MenuReport struct {
 	Path    string
-	Entries int    // module entries written (1 for a singleton)
-	Skipped string // why the menu was skipped; empty when imported
+	Entries int
+	Skipped string
 }
 
-// ImportsJSON is the OpenTofu configuration (JSON syntax) holding the import blocks.
 func (r *Result) ImportsJSON() ([]byte, error) {
 	b, err := json.MarshalIndent(map[string]any{"import": r.Imports}, "", " ")
 	return append(b, '\n'), err
 }
 
-// FetchExport has the router write a terse export to a file, reads it over REST and removes it.
-// Sensitive values (passwords, keys) are not exported and therefore never imported.
 func FetchExport(ctx context.Context, c *client.Client) (string, error) {
 	name := fmt.Sprintf("rosform-import-%d", time.Now().UnixNano())
 	file := name + ".rsc"
@@ -83,13 +76,11 @@ func FetchExport(ctx context.Context, c *client.Client) (string, error) {
 	return b.String(), nil
 }
 
-// menuInfo is what Run needs of a menu: the schema, the provider's resource and where the module
-// puts it.
 type menuInfo struct {
 	schema   *rosschema.Menu
 	resource *provider.Menu
 	location []string
-	children map[string]bool // names of child menus the module nests under the menu's entries
+	children map[string]bool
 }
 
 type world struct {
@@ -114,9 +105,7 @@ func newWorld() (*world, error) {
 			mi.resource = &menus[i]
 		}
 	}
-	// The module's option tree (module/options.nix): a menu sits under its parent, except where
-	// the parent is an ordered list or a singleton with a property of the child's name; then it
-	// is the parent's sibling "<parent>/<child>".
+
 	var locate func(p string) []string
 	cache := map[string][]string{}
 	locate = func(p string) []string {
@@ -161,15 +150,14 @@ func writable(p *rosschema.Property) bool {
 	return !p.ReadOnly && (slices.Contains(p.In, "add") || slices.Contains(p.In, "set"))
 }
 
-// entry is one module entry: a singleton's values, an item of a keyed menu, or a rule.
 type entry struct {
-	item  string            // the RouterOS .id of the item
-	key   string            // Nix attribute name (not for singletons and rules)
-	find  map[string]string // find, as RouterOS prints the values
-	props []arg             // the values, as RouterOS prints them over REST
-	unset []string          // the properties that have no value (!name in the export), sorted
-	id    string            // the import id of a keyed item: its name
-	where []arg             // unkeyed items: values that select the item, for its import id
+	item  string
+	key   string
+	find  map[string]string
+	props []arg
+	unset []string
+	id    string
+	where []arg
 }
 
 type menuOut struct {
@@ -177,7 +165,6 @@ type menuOut struct {
 	entries []entry
 }
 
-// Run imports a router: export is its terse export (FetchExport), c reads its items.
 func Run(ctx context.Context, c *client.Client, export string) (*Result, error) {
 	w, err := newWorld()
 	if err != nil {
@@ -217,7 +204,6 @@ func Run(ctx context.Context, c *client.Client, export string) (*Result, error) 
 	return res, nil
 }
 
-// isBuiltIn is the provider's notion of an item RouterOS has by itself.
 func isBuiltIn(it client.Item) bool {
 	return it["default"] == "true" || it["builtin"] == "true" || it["default-name"] != ""
 }
@@ -245,8 +231,6 @@ func matches(it client.Item, where []arg) bool {
 	return true
 }
 
-// props turns the arguments of an export line into the module's values: the properties the
-// module can set, with the values RouterOS prints over REST (what the provider compares).
 func props(mi *menuInfo, verb string, args []arg, it client.Item, skip ...string) ([]arg, []string) {
 	var out []arg
 	var probs []string
@@ -268,8 +252,6 @@ func props(mi *menuInfo, verb string, args []arg, it client.Item, skip ...string
 	return out, probs
 }
 
-// unsetOf returns the unset properties of an export line that the module can write with verb,
-// sorted; the others are problems.
 func unsetOf(mi *menuInfo, verb string, cmd command) ([]string, []string) {
 	var out, probs []string
 	for _, n := range cmd.Unset {
@@ -284,8 +266,6 @@ func unsetOf(mi *menuInfo, verb string, cmd command) ([]string, []string) {
 	return out, probs
 }
 
-// findOf is the find of a set line as RouterOS prints values (yes is true); a bare name selects
-// by the menu's key (name, or the key of a fixed menu such as /queue/interface's interface).
 func findOf(c command, key string) []arg {
 	if c.Find == nil {
 		return []arg{{Name: key, Value: c.Name}}
@@ -355,8 +335,7 @@ func importMenu(ctx context.Context, c *client.Client, mi *menuInfo, cmds []comm
 	}
 	used := map[string]bool{}
 	keys := map[string]bool{}
-	// key returns a Nix key for want that is no child menu's name and gives a resource name no
-	// other key of the menu gives.
+
 	key := func(want string) string {
 		k := want
 		for n := 2; mi.children[k] || keys[resourceName(k)]; n++ {
@@ -365,8 +344,7 @@ func importMenu(ctx context.Context, c *client.Client, mi *menuInfo, cmds []comm
 		keys[resourceName(k)] = true
 		return k
 	}
-	// next returns the first unused plain item whose values agree with the line, else the first
-	// unused one: export prints items in the order RouterOS lists them.
+
 	next := func(cmd command) client.Item {
 		for _, it := range plain {
 			if !used[it.ID()] && matches(it, cmd.Args) {
@@ -393,8 +371,7 @@ func importMenu(ctx context.Context, c *client.Client, mi *menuInfo, cmds []comm
 		case cmd.Verb == "add":
 			it = next(cmd)
 		case r.Kind == "table" && cmd.Find == nil && isIndex(cmd.Name):
-			// set 1 ...: the item at that place in print order (a built-in item of an
-			// ordered menu, such as the template of /ip/ipsec/policy).
+
 			if n, _ := strconv.Atoi(cmd.Name); n < len(items) && items[n]["dynamic"] != "true" && !used[items[n].ID()] {
 				it = items[n]
 			}
@@ -421,7 +398,7 @@ func importMenu(ctx context.Context, c *client.Client, mi *menuInfo, cmds []comm
 		var pr []string
 		switch {
 		case r.Kind == "table" && cmd.Verb == "set":
-			// A built-in item of an ordered menu: a rule with find.
+
 			if cmd.Find != nil {
 				e.find = toMap(findOf(cmd, keyName))
 			} else if e.find = builtInFind(it); e.find == nil {
@@ -435,7 +412,7 @@ func importMenu(ctx context.Context, c *client.Client, mi *menuInfo, cmds []comm
 			e.props, pr = props(mi, "add", cmd.Args, it)
 			e.key = it["name"]
 			if mi.children[e.key] || keys[resourceName(e.key)] {
-				e.key = key(e.key) // name stays among the props
+				e.key = key(e.key)
 			} else {
 				keys[resourceName(e.key)] = true
 				e.props = slices.DeleteFunc(e.props, func(a arg) bool { return a.Name == "name" })
@@ -444,7 +421,7 @@ func importMenu(ctx context.Context, c *client.Client, mi *menuInfo, cmds []comm
 			e.props, pr = props(mi, "add", cmd.Args, it)
 			e.key = key(label(it, cmd.Args))
 		case r.Kind == "fixed" && cmd.Find == nil, r.Kind == "fixed" && len(cmd.Find) == 1 && cmd.Find[0].Name == "default-name" && it["name"] == cmd.Find[0].Value:
-			// set ether1, or set [ find default-name=ether1 ] on an item still called so.
+
 			e.props, pr = props(mi, "set", cmd.Args, it, keyName)
 			e.key = it[keyName]
 			if mi.children[e.key] {
@@ -452,14 +429,14 @@ func importMenu(ctx context.Context, c *client.Client, mi *menuInfo, cmds []comm
 				continue
 			}
 		default:
-			// A built-in item, selected by find (a bare name selects by name).
+
 			e.props, pr = props(mi, "set", cmd.Args, it)
 			e.find = toMap(findOf(cmd, keyName))
 			want := it["name"]
 			switch {
 			case want != "":
 			case len(cmd.Find) == 1 && sameValue(cmd.Find[0].Value, "true"):
-				want = cmd.Find[0].Name // [ find default=yes ]: default
+				want = cmd.Find[0].Name
 			default:
 				want = label(it, cmd.Find)
 			}
@@ -469,7 +446,7 @@ func importMenu(ctx context.Context, c *client.Client, mi *menuInfo, cmds []comm
 		e.unset, pr = unsetOf(mi, cmd.Verb, cmd)
 		probs = append(probs, pr...)
 		if cmd.Verb == "set" && len(e.props) == 0 && len(e.unset) == 0 {
-			continue // nothing set: the module has no entry for it
+			continue
 		}
 		e.id = it[keyName]
 		e.item = it.ID()
@@ -489,8 +466,6 @@ func isIndex(s string) bool {
 	return err == nil && s != "" && s[0] != '-' && s[0] != '+'
 }
 
-// builtInFind is the find that selects a built-in item: default=true, builtin=true or its
-// default-name. Nil when the item is not built-in.
 func builtInFind(it client.Item) map[string]string {
 	switch {
 	case it["default"] == "true":
@@ -503,14 +478,10 @@ func builtInFind(it client.Item) map[string]string {
 	return nil
 }
 
-// transient are items RouterOS adds by itself, exports as if they were configuration and drops
-// again: CHR 7.25 adds /system/keymat-provider default at its first boot and has it no more after
-// a reboot. They are not imported (a plan after the reboot would add them back).
 var transient = map[string]string{"/system/keymat-provider": "default"}
 
 var nonKey = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
 
-// label is the key of an entry without a name: its comment, else its values, as a resource name.
 func label(it client.Item, args []arg) string {
 	s := it["comment"]
 	if s == "" {
@@ -532,7 +503,6 @@ func label(it client.Item, args []arg) string {
 	return s
 }
 
-// resourceName is the bridge's resource name of a key (module/bridge.nix).
 func resourceName(key string) string {
 	var b strings.Builder
 	for _, c := range []byte(key) {
@@ -549,8 +519,6 @@ func resourceName(key string) string {
 	return s
 }
 
-// whereOf returns values that select it alone among items: its configured values, and when other
-// items have them too, its other settable values one by one (by name). Nil when nothing does.
 func whereOf(mi *menuInfo, configured []arg, it client.Item, items []client.Item) []arg {
 	where := slices.Clone(configured)
 	unique := func() bool {
@@ -584,10 +552,9 @@ func whereOf(mi *menuInfo, configured []arg, it client.Item, items []client.Item
 	return nil
 }
 
-// importsOf returns the import blocks of one menu.
 func importsOf(o menuOut) []Import {
 	r := o.info.resource
-	// withUnset adds the unset properties to a JSON import id.
+
 	withUnset := func(id map[string]any, e entry) string {
 		if len(e.unset) > 0 {
 			id["unset"] = e.unset

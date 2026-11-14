@@ -1,5 +1,3 @@
-# Renders an evaluated configuration as the desired-state document and as a RouterOS script.
-# Formats and the identity scheme: module/README.org.
 {
   lib,
   types,
@@ -23,8 +21,6 @@
 
   fail = m: msg: throw "rosform: ${m.path}: ${msg}";
 
-  # Non-null properties of one entry, rendered, checked against the command that writes them;
-  # properties set to unset are not among them (unsetOf).
   checkVerb = m: verb: what: n: let
     p = m.writable.${n};
   in
@@ -35,12 +31,10 @@
     lib.mapAttrs (n: v: builtins.seq (checkVerb m verb what n) (types.render v))
     (lib.filterAttrs (n: v: m.writable ? ${n} && v != null && !(types.isUnset v)) e);
 
-  # Names of the properties of one entry set to unset, sorted, as the entry's unset field.
   unsetOf = m: verb: what: e:
     map (checkVerb m verb what) (attrNames (lib.filterAttrs (n: v: m.writable ? ${n} && types.isUnset v) e));
   withUnset = names: lib.optionalAttrs (names != []) {unset = names;};
 
-  # An entry of an ordered menu: a rule added at its position, or a built-in item found by find.
   orderedEntry = m: i: e: let
     what = "entry ${toString (i + 1)}";
     verb =
@@ -75,13 +69,10 @@
       else types.render v)
     f;
 
-  # Atoms of every value, for ordering adds that refer to each other by name.
   refsOf = props:
     lib.concatMap (v: map (lib.removePrefix "!") (lib.splitString "," v))
     (lib.attrValues (removeAttrs props ["name" "comment"]));
 
-  # Kahn's algorithm, smallest key first among the ready entries: deterministic, and an entry
-  # that names another entry of the same menu (interface list include=LAN) comes after it.
   orderAdds = m: entries: let
     names = map (e: e.identity.value) entries;
     deps = e: filter (n: n != e.identity.value && elem n names && elem n (refsOf e.properties)) names;
@@ -210,12 +201,10 @@
     menus = rendered;
   };
 
-  # Console quoting: bare when the value is plain, else in double quotes with \ " $ ? escaped.
   quote = s:
     if builtins.match "[A-Za-z0-9_.,:/!@+*%-]+" s != null
     then s
     else ''"${lib.replaceStrings ["\\" "\"" "$" "?" "\n" "\r" "\t"] ["\\\\" "\\\"" "\\$" "\\?" "\\n" "\\r" "\\t"] s}"'';
-  # Arguments sorted by name; an unset property is "!name".
   args = props: unset:
     concatStringsSep " " (map (n:
       if props ? ${n}

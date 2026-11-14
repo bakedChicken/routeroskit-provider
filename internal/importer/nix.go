@@ -9,7 +9,6 @@ import (
 
 var nixIdent = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_'-]*$`)
 
-// nixName is an attribute name, quoted unless it is an identifier.
 func nixName(s string) string {
 	if nixIdent.MatchString(s) && !nixKeyword[s] {
 		return s
@@ -58,9 +57,6 @@ func nixPath(location []string) string {
 	return strings.Join(parts, ".")
 }
 
-// nixValue writes a value RouterOS printed: a Nix bool for yes/no properties, rosform.raw for
-// an empty value of a typed property (the empty list band="" of the int-typed LTE band), else a
-// string.
 func nixValue(mi *menuInfo, name, v string) string {
 	p, ok := mi.schema.Property(name)
 	if ok && p.Type == "bool" {
@@ -102,7 +98,6 @@ func writeEntryBody(b *strings.Builder, mi *menuInfo, e entry, indent string) {
 	}
 }
 
-// writeNix writes the module: one definition per singleton property, entry or ordered table.
 func writeNix(outs []menuOut) string {
 	var b strings.Builder
 	b.WriteString("# A rosform router module written by rosform-import from the router's export (RouterOS 7.25).\n")

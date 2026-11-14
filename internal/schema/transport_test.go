@@ -13,8 +13,6 @@ import (
 	"testing"
 )
 
-// fakeRouter answers /console/inspect requests from a recording, the way RouterOS does: rows of
-// string values, a "self" row first in child answers, completions mixed with hidden rows.
 type fakeRouter struct {
 	rec      *Recording
 	requests int
@@ -43,8 +41,7 @@ func (f *fakeRouter) inspect(request, path string) ([]map[string]string, error) 
 		rows, _ := f.rec.SyntaxOf(path)
 		out := []map[string]string{}
 		for _, r := range rows {
-			// RouterOS 7.25 sends NUL bytes in the syntax of "routing filter rule add rule";
-			// Parse has made them spaces.
+
 			text := strings.Replace(r.Text, "actions  ;", "actions\x00 ;", 1)
 			out = append(out, map[string]string{"nested": fmt.Sprint(r.Nested), "nonorm": fmt.Sprint(r.NoNorm), "symbol-type": r.SymbolType, "symbol": r.Symbol, "text": text, "type": "syntax"})
 		}
@@ -63,7 +60,6 @@ func (f *fakeRouter) inspect(request, path string) ([]map[string]string, error) 
 	return nil, fmt.Errorf("no such path %q", path)
 }
 
-// subset returns the part of the home-router recording below the given roots.
 func subset(t *testing.T, roots ...string) *Recording {
 	t.Helper()
 	full := NewRecording()
@@ -124,8 +120,6 @@ func schemaJSON(t *testing.T, rec *Recording) string {
 	return b.String()
 }
 
-// TestRESTRecordsLikeTheRecording walks a fake REST router that answers from the home-router
-// recording and checks the result builds to the same schema.
 func TestRESTRecordsLikeTheRecording(t *testing.T) {
 	want := subset(t, "ip,address", "ip,firewall", "system,identity", "routing,filter")
 	router := &fakeRouter{rec: want}
@@ -149,7 +143,7 @@ func TestRESTRecordsLikeTheRecording(t *testing.T) {
 				return
 			}
 			if len(rows) == 1 {
-				_ = json.NewEncoder(w).Encode(rows[0]) // a single row as a bare object
+				_ = json.NewEncoder(w).Encode(rows[0])
 				return
 			}
 			_ = json.NewEncoder(w).Encode(rows)
@@ -172,7 +166,7 @@ func TestRESTRecordsLikeTheRecording(t *testing.T) {
 	if a, b := schemaJSON(t, full), schemaJSON(t, want); a != b {
 		t.Fatalf("REST recording builds to a different schema (%d vs %d bytes)", len(a), len(b))
 	}
-	// With SkipSyntax the syntax of rule is not requested, so it is missing from the recording.
+
 	skipping := &REST{BaseURL: srv.URL, User: "admin", Password: "secret", Client: srv.Client(), SkipSyntax: []string{"rule"}}
 	got, err := skipping.Record(context.Background(), roots)
 	if err != nil {
@@ -196,7 +190,6 @@ func TestRESTRecordsLikeTheRecording(t *testing.T) {
 	}
 }
 
-// TestHelperSSH stands in for the ssh client in TestSSHParsesTheScriptOutput.
 func TestHelperSSH(t *testing.T) {
 	if os.Getenv("ROSFORM_FAKE_SSH") == "" {
 		t.Skip("helper process")
@@ -221,13 +214,11 @@ func TestHelperSSH(t *testing.T) {
 	if err != nil {
 		os.Exit(3)
 	}
-	// RouterOS ends lines with CRLF over SSH.
+
 	_, _ = os.Stdout.Write(bytes.ReplaceAll(b, []byte("\n"), []byte("\r\n")))
 	os.Exit(0)
 }
 
-// TestSSHParsesTheScriptOutput runs SSH against a fake ssh client that prints the recorded
-// output of the interface walk.
 func TestSSHParsesTheScriptOutput(t *testing.T) {
 	t.Setenv("ROSFORM_FAKE_SSH", "1")
 	s := &SSH{Destination: "admin@router", Command: os.Args[0], Options: []string{"-test.run=^TestHelperSSH$", "--"}}

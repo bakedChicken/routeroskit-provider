@@ -1,14 +1,3 @@
-# M1: extract the RouterOS 7.25 schema from a clean CHR over REST.
-#
-# rosform-schema extract walks the whole command tree with read-only /console/inspect requests. The
-# test copies to $out:
-#   chr-7.25.txt             the recording
-#   routeros-7.25-chr.json   the schema built from it, every menu with source chr
-#   diff-home-router.txt     what the schema built from home-router's recordings has and CHR lacks or
-#                            has otherwise ("!" missing, "~" missing but merged from home-router)
-# It fails when REST stops answering after the syntax requests tikoci/restraml skips, when CHR lacks
-# a menu, command or property home-router has that the committed schema does not take from home-router,
-# and when the extracted schema differs from the one the committed CHR recording builds to.
 {
   pkgs,
   chrImage,
@@ -16,12 +5,10 @@
 }: let
   testdata = ../../internal/schema/testdata;
   homeRouter = testdata + "/home-router-7.25";
-  # The schema home-router's recordings build to, each menu marked with source home-router.
   homeRouterSchema = pkgs.runCommand "routeros-7.25-home-router.json" {} ''
     ${rosformSchema}/bin/rosform-schema build -source home-router -resource ${homeRouter}/system-resource.txt \
       -o $out ${homeRouter}/interface.txt ${homeRouter}/ip.txt ${homeRouter}/other.txt
   '';
-  # The schema the committed CHR recording builds to.
   chrSchema = pkgs.runCommand "routeros-7.25-chr.json" {} ''
     ${rosformSchema}/bin/rosform-schema build -source chr -version 7.25 \
       -o $out ${testdata}/chr-7.25/recording.txt
@@ -37,8 +24,6 @@ in
     };
     testScript = ''
       with subtest("REST answers the syntax of arguments named where, do, else, rule, command, on-error"):
-          # tikoci/restraml skips these because asking crashed the REST server. Ask for each and
-          # check that REST still answers afterwards.
           for path in ["routing,filter,rule,add,rule", "ip,address,print,where", "do,command",
                        "do,on-error", "if,do", "if,else"]:
               out = client.succeed(shlex.join([
@@ -54,7 +39,6 @@ in
 
       with subtest("extract the schema over REST"):
           started = time.monotonic()
-          # About 18 000 REST requests; under TCG they take about 2.5 minutes.
           client.succeed(
               f"ROSFORM_PASSWORD={CHR_PASSWORD} rosform-schema extract -transport rest"
               f" -url http://{CHR_ADDRESS} -user {CHR_USER} -timeout 5m"

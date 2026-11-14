@@ -1,13 +1,9 @@
-# Entry point of the rosform Nix module without the flake:
-#   (import ./module {inherit lib;}).lib.evalRouter { schema = ...; modules = [ ... ]; }
-# With pkgs, also the tests (nix-unit format) and a check derivation that fails when one fails.
 {
   pkgs ? null,
   lib ? pkgs.lib,
 }: let
   tests = import ./tests {inherit lib;};
 
-  # The tests without nix-unit: compare expr with expected; an expected error must be thrown.
   failing =
     lib.filterAttrs (
       _: t:

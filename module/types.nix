@@ -1,9 +1,3 @@
-# Value types for RouterOS properties, built from one schema property (schema/README.org).
-#
-# A property option accepts a Nix bool, int, string or list (where the property takes several
-# values) and checks every atom of it against the schema type. `raw "..."` is the escape hatch for
-# values the schema cannot describe: it is accepted by every property and rendered as is. `unset`
-# says the property has no value (an export's !name); it too is accepted by every property.
 {lib}: let
   inherit (builtins) match elem all any isBool isInt isString isList isAttrs head elemAt length filter;
 
@@ -16,7 +10,6 @@
   isIPv6Len = matches "(12[0-8]|1[01][0-9]|[1-9]?[0-9])";
   isHex4 = matches "[0-9a-fA-F]{1,4}";
 
-  # An IPv6 address: at most one "::", hex groups of 1-4 digits, an optional trailing IPv4 address.
   isIPv6 = s: let
     halves = lib.splitString "::" s;
     groups = lib.concatMap (h:
@@ -46,7 +39,6 @@
       else count == 8
     );
 
-  # "addr" or "addr/len"
   withLen = isAddr: isLen: optional: s: let
     m = match "([^/]*)/([0-9]+)" s;
   in
@@ -61,9 +53,6 @@
     || matches "([0-9]+[wd])*[0-9]+:[0-5][0-9]:[0-5][0-9](\\.[0-9]+)?" s;
   isDecimal = matches "-?(0|[1-9][0-9]{0,17})";
 
-  # Words the console accepts besides the typed value: keywords, bare words in the syntax rows
-  # ("clamp-to-pmtu", "disabled", "none") and, for typed properties, the completions
-  # (protocol names for the int-typed "protocol").
   syntaxWords = prop:
     lib.concatMap (row: let
       t = lib.trim row;
@@ -91,7 +80,6 @@
     (isDecimal s && inRange prop (lib.toInt s))
     || (r != null && all (x: isDecimal x && inRange prop (lib.toInt x)) r);
 
-  # Does one atom (a value without "!" and commas) match a schema type?
   typeAtomOk = prop: type: s: let
     names = mentions prop ["Hostname" "DnsName" "Name"] && isHostname s;
   in
@@ -100,7 +88,6 @@
       enum = elem s (prop.values or []) || any (v: lib.hasPrefix "${v}," s || lib.hasPrefix "${v}:" s) (prop.values or []);
       int = intAtomOk prop s;
       duration = isDuration s;
-      # RouterOS reports host addresses with a prefix (/ip/address address) as plain ipv4.
       ipv4 = withLen isIPv4 isIPv4Len true s || names;
       ipv4-prefix = withLen isIPv4 isIPv4Len false s;
       ipv4-range =
@@ -127,7 +114,6 @@
   in
     elem v (wordsOf prop) || typeAtomOk prop prop.type v;
 
-  # Properties whose string value is a comma-separated list of atoms.
   splits = prop: (prop.multiple or false) || prop.type == "int";
   takesList = prop: (prop.multiple or false) || elem prop.type ["string" "unknown"];
 
@@ -171,10 +157,8 @@
 in {
   inherit isRaw isUnset isIPv4 isIPv6 isHostname isMac isDuration;
 
-  # unset — the property has no value: "!name" in the script, listed in the document's unset.
   unset = {_type = "rosform-unset";};
 
-  # raw "..." — rendered verbatim, never checked.
   raw = value: {
     _type = "rosform-raw";
     inherit value;
@@ -188,7 +172,6 @@ in {
       merge = lib.options.mergeEqualOption;
     };
 
-  # Value as RouterOS reads it, before console quoting.
   render = let
     go = v:
       if isRaw v

@@ -1,17 +1,3 @@
-// Package client is the RouterOS REST client the provider uses to talk to a router.
-//
-// RouterOS 7 serves its configuration tree under /rest: a menu path such as /ip/address maps to
-// /rest/ip/address. The verbs follow RouterOS's REST API:
-//
-//	GET    /rest/<menu>          print: every item of a list menu, or the values of a singleton
-//	GET    /rest/<menu>/<id>     one item by its .id
-//	PUT    /rest/<menu>          add: creates an item and returns it
-//	PATCH  /rest/<menu>/<id>     set on one item
-//	DELETE /rest/<menu>/<id>     remove one item
-//	POST   /rest/<menu>/<cmd>    any console command (set on a singleton, move, unset, ...)
-//
-// Every value RouterOS returns is a string; Item keeps them that way. Only GET is retried: the
-// other verbs change the router and are not idempotent in general (PUT adds a new item each time).
 package client
 
 import (
@@ -28,33 +14,26 @@ import (
 	"time"
 )
 
-// Item is one RouterOS item or a singleton's values: property name to value, as RouterOS prints it.
-// Items of list menus carry their internal id under ".id".
 type Item map[string]string
 
-// ID returns the item's internal id, such as "*1F".
 func (i Item) ID() string { return i[".id"] }
 
-// Config configures a Client.
 type Config struct {
-	// URL is the router's base URL, such as https://192.0.2.1; a trailing /rest is accepted.
 	URL      string
 	Username string
 	Password string
-	// Insecure skips TLS certificate verification (self-signed router certificates).
+
 	Insecure bool
-	// Timeout bounds each HTTP request; zero means 30 seconds.
+
 	Timeout time.Duration
-	// Retries is how many times a failed GET is retried on a transport error or a 5xx answer;
-	// zero means 2, a negative value means none.
+
 	Retries int
-	// RetryWait is the pause before the first retry, doubled each time; zero means 500ms.
+
 	RetryWait time.Duration
-	// HTTPClient replaces the client built from Insecure and Timeout (tests).
+
 	HTTPClient *http.Client
 }
 
-// Client talks to one router.
 type Client struct {
 	base      string
 	user      string
@@ -64,7 +43,6 @@ type Client struct {
 	retryWait time.Duration
 }
 
-// New returns a Client for cfg.
 func New(cfg Config) (*Client, error) {
 	u, err := url.Parse(cfg.URL)
 	if err != nil {
@@ -101,20 +79,18 @@ func New(cfg Config) (*Client, error) {
 		}
 		tr := http.DefaultTransport.(*http.Transport).Clone()
 		if cfg.Insecure {
-			tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec // opt-in for self-signed routers
+			tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec
 		}
 		c.http = &http.Client{Timeout: timeout, Transport: tr}
 	}
 	return c, nil
 }
 
-// Error is an error answer from RouterOS, such as
-// {"error": 404, "message": "Not Found", "detail": "no such item"}.
 type Error struct {
 	Method, Path string
-	Status       int    // HTTP status
-	Message      string // RouterOS "message"
-	Detail       string // RouterOS "detail"
+	Status       int
+	Message      string
+	Detail       string
 }
 
 func (e *Error) Error() string {
@@ -128,19 +104,16 @@ func (e *Error) Error() string {
 	return msg
 }
 
-// IsNotFound reports whether err is a RouterOS "not found" answer (unknown item or menu).
 func IsNotFound(err error) bool {
 	var e *Error
 	return errors.As(err, &e) && e.Status == http.StatusNotFound
 }
 
-// IsUnauthorized reports whether err is a rejected login.
 func IsUnauthorized(err error) bool {
 	var e *Error
 	return errors.As(err, &e) && e.Status == http.StatusUnauthorized
 }
 
-// menuURL turns /ip/address (or ip/address) and further segments into a request URL.
 func (c *Client) menuURL(menu string, segments ...string) string {
 	var b strings.Builder
 	b.WriteString(c.base)
@@ -158,8 +131,6 @@ func (c *Client) menuURL(menu string, segments ...string) string {
 	return b.String()
 }
 
-// pathEscape escapes a path segment but keeps "*": RouterOS does not decode %2A, so the id *1F
-// must be sent as is (DELETE /rest/ip/address/%2A1F answers "missing or invalid resource identifier").
 func pathEscape(s string) string {
 	return strings.ReplaceAll(url.PathEscape(s), "%2A", "*")
 }
@@ -189,7 +160,6 @@ func (c *Client) do(ctx context.Context, method, target string, body, out any) e
 	return err
 }
 
-// once makes one request; retry reports whether the failure is worth retrying.
 func (c *Client) once(ctx context.Context, method, target string, body, out any) (retry bool, err error) {
 	var rd io.Reader
 	if body != nil {
@@ -239,7 +209,6 @@ func (c *Client) once(ctx context.Context, method, target string, body, out any)
 	return false, nil
 }
 
-// List returns every item of a list menu, in the router's order.
 func (c *Client) List(ctx context.Context, menu string) ([]Item, error) {
 	var raw []map[string]any
 	if err := c.do(ctx, http.MethodGet, c.menuURL(menu), nil, &raw); err != nil {
@@ -252,7 +221,6 @@ func (c *Client) List(ctx context.Context, menu string) ([]Item, error) {
 	return items, nil
 }
 
-// Get returns the values of a singleton menu, such as /system/identity.
 func (c *Client) Get(ctx context.Context, menu string) (Item, error) {
 	var raw map[string]any
 	if err := c.do(ctx, http.MethodGet, c.menuURL(menu), nil, &raw); err != nil {
@@ -261,7 +229,6 @@ func (c *Client) Get(ctx context.Context, menu string) (Item, error) {
 	return stringify(raw), nil
 }
 
-// GetItem returns one item of a list menu by its .id.
 func (c *Client) GetItem(ctx context.Context, menu, id string) (Item, error) {
 	var raw map[string]any
 	if err := c.do(ctx, http.MethodGet, c.menuURL(menu, id), nil, &raw); err != nil {
@@ -270,7 +237,6 @@ func (c *Client) GetItem(ctx context.Context, menu, id string) (Item, error) {
 	return stringify(raw), nil
 }
 
-// Add adds an item to a list menu and returns it as RouterOS stored it.
 func (c *Client) Add(ctx context.Context, menu string, values map[string]string) (Item, error) {
 	var raw map[string]any
 	if err := c.do(ctx, http.MethodPut, c.menuURL(menu), values, &raw); err != nil {
@@ -279,27 +245,22 @@ func (c *Client) Add(ctx context.Context, menu string, values map[string]string)
 	return stringify(raw), nil
 }
 
-// Set sets values on one item of a list menu.
 func (c *Client) Set(ctx context.Context, menu, id string, values map[string]string) error {
 	return c.do(ctx, http.MethodPatch, c.menuURL(menu, id), values, nil)
 }
 
-// SetSingleton sets values of a singleton menu.
 func (c *Client) SetSingleton(ctx context.Context, menu string, values map[string]string) error {
 	return c.do(ctx, http.MethodPost, c.menuURL(menu, "set"), values, nil)
 }
 
-// Remove removes one item of a list menu.
 func (c *Client) Remove(ctx context.Context, menu, id string) error {
 	return c.do(ctx, http.MethodDelete, c.menuURL(menu, id), nil, nil)
 }
 
-// Move moves the item id in front of the item before (RouterOS "move numbers=id destination=before").
 func (c *Client) Move(ctx context.Context, menu, id, before string) error {
 	return c.Command(ctx, menu, "move", map[string]string{"numbers": id, "destination": before}, nil)
 }
 
-// Command runs a console command of a menu, such as "move" or "unset", with POST.
 func (c *Client) Command(ctx context.Context, menu, command string, args map[string]string, out any) error {
 	if args == nil {
 		args = map[string]string{}
@@ -307,8 +268,6 @@ func (c *Client) Command(ctx context.Context, menu, command string, args map[str
 	return c.do(ctx, http.MethodPost, c.menuURL(menu, command), args, out)
 }
 
-// stringify turns a decoded JSON object into an Item; RouterOS sends strings, anything else is
-// formatted as JSON.
 func stringify(raw map[string]any) Item {
 	it := make(Item, len(raw))
 	for k, v := range raw {

@@ -1,5 +1,3 @@
-// Package importer reads a live router over REST and writes its configuration as a rosform Nix
-// module and as OpenTofu import blocks for the provider's resources.
 package importer
 
 import (
@@ -8,17 +6,15 @@ import (
 	"strings"
 )
 
-// command is one line of a terse RouterOS export: "/ip address add address=... interface=...".
 type command struct {
 	Line int
-	Path string // menu path, /ip/address
-	Verb string // add or set
-	// Selector of a set: Name (a bare item name), Find (the arguments of [ find ... ]), or
-	// neither (a singleton).
+	Path string
+	Verb string
+
 	Name string
 	Find []arg
 	Args []arg
-	// Unset are the properties written as unset (!name): they have no value.
+
 	Unset []string
 }
 
@@ -26,7 +22,6 @@ type arg struct {
 	Name, Value string
 }
 
-// argValue returns the value of name among args.
 func argValue(args []arg, name string) (string, bool) {
 	for _, a := range args {
 		if a.Name == name {
@@ -36,7 +31,6 @@ func argValue(args []arg, name string) (string, bool) {
 	return "", false
 }
 
-// tokens splits a console line on spaces outside double quotes; quotes stay on the token.
 func tokens(line string) ([]string, error) {
 	var out []string
 	var b strings.Builder
@@ -71,8 +65,6 @@ func tokens(line string) ([]string, error) {
 	return out, nil
 }
 
-// unquote reads a console value: bare, or in double quotes with \" \\ \n \r \t \$ \? and \XX
-// (a byte in hex) escapes.
 func unquote(v string) string {
 	if len(v) < 2 || v[0] != '"' || v[len(v)-1] != '"' {
 		return v
@@ -111,9 +103,6 @@ func isHex(c byte) bool {
 	return c >= '0' && c <= '9' || c >= 'A' && c <= 'F' || c >= 'a' && c <= 'f'
 }
 
-// parseArgs reads name=value arguments. A name that starts with a dot continues the prefix of the
-// dotted name before it: "local.address=... .role=ibgp" is local.role. "!name" (the property is
-// unset) is returned in unset.
 func parseArgs(toks []string) (out []arg, unset []string, err error) {
 	prefix := ""
 	for _, t := range toks {
@@ -139,12 +128,6 @@ func parseArgs(toks []string) (out []arg, unset []string, err error) {
 	return out, unset, nil
 }
 
-// parseExport reads a terse export (/export terse): one command per line, comments skipped. A
-// line holding only a menu path makes it the menu of the following lines that start with a verb
-// (RouterOS writes them so when it puts a warning comment before a command). isMenu reports
-// whether a path is a menu, to find where the path ends and the verb begins. Lines with other
-// verbs or unknown menus are returned as problems. Properties written as unset (!name) are in
-// the command's Unset.
 func parseExport(text string, isMenu func(string) bool) ([]command, []string) {
 	var cmds []command
 	var problems []string
@@ -169,7 +152,7 @@ func parseExport(text string, isMenu func(string) bool) ([]command, []string) {
 			bad(err.Error())
 			continue
 		}
-		// The longest run of leading words that is a menu.
+
 		path, rest := "", toks
 		for i := len(toks); i > 0; i-- {
 			if p := "/" + strings.Join(toks[:i], "/"); isMenu(p) {

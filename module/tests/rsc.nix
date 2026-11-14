@@ -1,9 +1,3 @@
-# Reads a RouterOS script (an /export or a rendered script) into canonical command strings, so two
-# scripts can be compared regardless of command order, argument order and quoting:
-#   "/ip/address add | address=10.0.0.1/24 interface=ether1"
-#   "/interface/wifi set find default-name=wifi1 | name=wlan1"
-# Bare item names in set become "find name=<name>", ".role" after "local.address" becomes
-# "local.role".
 {lib}: let
   inherit (builtins) match split filter isList elemAt head length substring stringLength concatStringsSep;
 
@@ -16,7 +10,6 @@
       (substring 1 (stringLength v - 2) v)
     else v;
 
-  # Arguments as an attrset; ".x" continues the prefix of the last dotted argument.
   parseArgs = s:
     (lib.foldl' (acc: c: let
         raw = elemAt c 0;
@@ -38,7 +31,6 @@
 
   render = args: concatStringsSep " " (lib.mapAttrsToList (n: v: "${n}=${v}") args);
 
-  # "set" selectors: "[ find k=v ]", a bare or quoted name, or nothing (a singleton).
   selector = verb: rest:
     if verb != "set"
     then {
@@ -80,7 +72,6 @@
 
   verbs = ["add" "set" "remove"];
 
-  # One line: { context; command } where command is null for comment and context-only lines.
   step = acc: line: let
     words = lib.splitString " " line;
     isPath = lib.hasPrefix "/" line;
@@ -112,7 +103,6 @@
 
   pathOf = cmd: head (lib.splitString " " cmd);
 in rec {
-  # Canonical commands of a script, in script order.
   parse = text:
     (lib.foldl' step {
       context = "";
@@ -120,7 +110,6 @@ in rec {
     } (map (lib.removeSuffix "\r") (lib.splitString "\n" text)))
     .commands;
 
-  # Commands of a in more copies than in b, and the reverse: { missing; extra; } of b against a.
   diff = a: b: let
     count = l: lib.mapAttrs (_: length) (lib.groupBy (x: x) l);
     ca = count a;
@@ -131,6 +120,5 @@ in rec {
     extra = over cb ca;
   };
 
-  # The commands of the given menus, in script order, per menu.
   sequences = paths: cmds: lib.genAttrs paths (p: filter (c: pathOf c == p) cmds);
 }

@@ -9,8 +9,6 @@ import (
 
 var update = flag.Bool("update", false, "rewrite schema/routeros-7.25.resources.json")
 
-// TestResourceMapIsCommitted: the committed resource map is what the provider generates.
-// Rewrite it with go test ./internal/provider -run TestResourceMapIsCommitted -update.
 func TestResourceMapIsCommitted(t *testing.T) {
 	want, err := ResourceMap()
 	if err != nil {

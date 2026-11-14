@@ -12,19 +12,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 )
 
-// valueCheck checks a configured value against the schema type of its property, the way the Nix
-// module does (module/types.nix), for the types the schema describes reliably:
-//
-//   - enum with two or more values: a member, or a member followed by "," or ":" (ipsec-policy
-//     "in,ipsec", new-ttl "set:64"). Enums with one value are left alone: on a router with few
-//     objects a reference (profile "default", switch "switch1") or an open value
-//     (keepalive-timeout "disabled" or a duration) completes to one value.
-//   - int: decimals in min..max and ranges n-m, comma-separated.
-//
-// Both accept the property's keywords and completions (protocol "tcp" on the int-typed protocol),
-// a leading "!" where the property is negatable, and the empty value (which RouterOS takes as
-// "none" and the module writes as rosform.raw ""). Strings, references and address types are not
-// checked: RouterOS checks them on apply. Booleans are Terraform bools.
 type valueCheck struct {
 	prop      string
 	typ       string
@@ -35,7 +22,6 @@ type valueCheck struct {
 	splits    bool
 }
 
-// newCheck returns the check of a property, or nil when its type is not checked.
 func newCheck(p *rosschema.Property) *valueCheck {
 	switch {
 	case p.Type == "enum" && len(p.Values) >= 2, p.Type == "int":
@@ -46,7 +32,7 @@ func newCheck(p *rosschema.Property) *valueCheck {
 	c.words = append(c.words, p.Keywords...)
 	c.words = append(c.words, syntaxWords(p.Syntax)...)
 	c.words = append(c.words, p.Values...)
-	c.words = append(c.words, p.Suggestions...) // never string or unknown here
+	c.words = append(c.words, p.Suggestions...)
 	if p.Min != nil {
 		c.min, _ = new(big.Int).SetString(string(*p.Min), 10)
 	}
@@ -62,7 +48,6 @@ var (
 	intRange  = regexp.MustCompile(`^(-?[0-9]+)-(-?[0-9]+)$`)
 )
 
-// syntaxWords are the bare words of syntax rows ("clamp-to-pmtu", "disabled | none").
 func syntaxWords(rows []string) []string {
 	var out []string
 	for _, row := range rows {
@@ -112,7 +97,6 @@ func (c *valueCheck) atomOK(s string) bool {
 	return true
 }
 
-// ok reports whether RouterOS can take v.
 func (c *valueCheck) ok(v string) bool {
 	if v == "" {
 		return true
@@ -166,7 +150,6 @@ func (c *valueCheck) ValidateString(ctx context.Context, req validator.StringReq
 	}
 }
 
-// validators returns the attribute validators of a property: its value check, if any.
 func (p prop) validators() []validator.String {
 	if p.check == nil {
 		return nil

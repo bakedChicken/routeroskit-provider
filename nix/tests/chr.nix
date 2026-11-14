@@ -1,4 +1,3 @@
-# M2: CHR boots, the test user logs in over REST, sets the identity and reads it back.
 {
   pkgs,
   chrImage,

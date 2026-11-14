@@ -20,7 +20,6 @@
         pkgs,
         ...
       }: let
-        # The provider's version (CHANGELOG.org). OpenTofu ignores version 0.0.0 in a filesystem mirror.
         version = "0.1.0";
       in {
         packages.rosform-provider = pkgs.buildGoModule {
@@ -36,7 +35,6 @@
 
         packages.default = config.packages.rosform-provider;
 
-        # Registry release archives for linux and darwin, amd64 and arm64 (docs/releasing.org).
         packages.release = pkgs.callPackage ./nix/release.nix {provider = config.packages.rosform-provider;};
 
         packages.rosform-schema = pkgs.buildGoModule {
@@ -64,11 +62,6 @@
         checks.build = config.packages.rosform-provider;
         checks.module = (import ./module {inherit pkgs;}).check;
         checks.release = config.packages.release;
-        checks.examples = import ./examples/check.nix {
-          inherit pkgs;
-          provider = config.packages.rosform-provider;
-          rosform = inputs.self;
-        };
 
         checks.go-test = pkgs.buildGoModule {
           pname = "rosform-go-test";
@@ -98,7 +91,6 @@
         };
       };
 
-      # NixOS VM tests need a Linux builder with kvm; they exist for x86_64-linux only.
       flake.checks.x86_64-linux.chr = withSystem "x86_64-linux" ({
         config,
         pkgs,

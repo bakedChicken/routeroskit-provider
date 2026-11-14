@@ -1,7 +1,3 @@
-# Order of menus in the rendered script and document: the order RouterOS 7.25 itself writes them in
-# /export (taken from home-router), so that items exist before others refer to them. Menus not listed
-# follow, sorted by path. /interface/ethernet is added before /interface/bridge: ports are renamed
-# before anything refers to them.
 [
   "/interface/list"
   "/ip/firewall/connection/tracking"

@@ -1,6 +1,3 @@
-# Tests of the rosform Nix module, in nix-unit's format: { testName = { expr; expected; } or
-# { expr; expectedError.msg; }; }. Run with nix-unit, or through ../default.nix's check, which
-# evaluates the same tests without nix-unit (error messages are then not matched).
 {lib}: let
   rosform = import ../lib.nix {inherit lib;};
   rsc = import ./rsc.nix {inherit lib;};
@@ -16,14 +13,12 @@
   rendered = rsc.parse home.rsc;
   orderedPaths = map (m: m.path) (builtins.filter (m: m.ordered or false) schema.menus);
 
-  # Rendering a configuration with one bad definition must fail.
   fails = config: {
     expr = (eval [config]).rsc;
     expectedError.type = "ThrownError";
   };
   failsWith = msg: config: fails config // {expectedError.msg = msg;};
 
-  # Definitions for the determinism test: one more module next to home-router's.
   extra = {
     ip.address.lab = {
       address = "192.0.2.1/24";
@@ -36,7 +31,6 @@
     system.note.note = "managed by rosform";
   };
 in {
-  # (a) home-router's model renders the commands of home-router's export.
   testHomeRouterMatchesExport = {
     expr = rsc.diff reference rendered;
     expected = {
@@ -61,7 +55,6 @@ in {
     expected = home.desired;
   };
 
-  # (c) Rendering does not depend on the order of modules and definitions.
   testDeterministicScript = {
     expr = (eval [./home-router.nix extra]).rsc;
     expected = (eval [extra ./home-router.nix]).rsc;
@@ -71,7 +64,6 @@ in {
     expected = (eval [extra ./home-router.nix]).json;
   };
 
-  # Identity: names for named menus, values for the others, positions for ordered menus.
   testIdentityByName = {
     expr = (builtins.head (builtins.filter (m: m.path == "/interface/vlan") home.desired.menus)).entries;
     expected = [
@@ -122,7 +114,6 @@ in {
       ])
       .rsc;
     expected = ''
-      # rosform: RouterOS 7.25
       /ip address add address=192.0.2.13/24 comment="Primary LAN" interface=vlan20
       /ip address add address=198.51.100.2/30 interface=ether1
     '';
@@ -211,7 +202,6 @@ in {
       ])
       .rsc;
     expected = ''
-      # rosform: RouterOS 7.25
       /interface list add name=Z
       /interface list add include=Z name=A
     '';
@@ -232,7 +222,6 @@ in {
       ])
       .rsc;
     expected = ''
-      # rosform: RouterOS 7.25
       /ip dns static add address=192.0.2.1 comment="" name=x
       /system identity set name="a \"b\" \$c"
     '';
@@ -249,7 +238,6 @@ in {
       ])
       .rsc;
     expected = ''
-      # rosform: RouterOS 7.25
       /interface lte set [ find default-name=lte1 ] band=""
     '';
   };
@@ -278,7 +266,6 @@ in {
       ])
       .rsc;
     expected = ''
-      # rosform: RouterOS 7.25
       /interface bridge add admin-mac=02:00:00:00:00:01 name=br
       /ip dhcp-server add lease-time=1d02:00:00 name=d
       /ip firewall filter add action=drop chain=forward connection-state=established,related dst-address=192.0.2.1-192.0.2.9 dst-port=80,443,8000-8100 protocol=!tcp src-address=192.0.2.10/8
@@ -286,7 +273,6 @@ in {
     '';
   };
 
-  # (b) Bad values fail evaluation with the option and the expected type in the message.
   testBadIPv4 = failsWith "ip\\.address\\.lan\\.address.*is not of type.*RouterOS ipv4" {
     ip.address.lan = {
       address = "10.0.20.300/24";
@@ -333,7 +319,6 @@ in {
     interface.list.a.name = "x";
     interface.list.b.name = "x";
   };
-  # The key of an entry of a menu without names is only a label: any string, never written.
   testValuesKeyIsALabel = {
     expr =
       (builtins.head
@@ -367,7 +352,6 @@ in {
     };
     expected = {
       rsc = ''
-        # rosform: RouterOS 7.25
         /queue interface set ether1 queue=ethernet-default
       '';
       entries = [
@@ -388,8 +372,6 @@ in {
       };
     };
   };
-  # A built-in item of an ordered menu (the template of /ip/ipsec/policy) is a rule with find:
-  # set in place, never added, and in the list where it stands among the rules.
   testFindInOrderedMenu = {
     expr = let
       r = eval [
@@ -414,7 +396,6 @@ in {
     };
     expected = {
       rsc = ''
-        # rosform: RouterOS 7.25
         /ip ipsec policy add action=none dst-address=10.3.0.0/16 src-address=10.2.0.0/16
         /ip ipsec policy set [ find default=yes ] dst-address=192.0.2.10/8
       '';
@@ -441,8 +422,6 @@ in {
       ];
     };
   };
-  # rosform.unset: the property has no value; "!name" in the script, unset in the document and
-  # in the provider's resources.
   testUnset = {
     expr = let
       r = eval [
@@ -471,7 +450,6 @@ in {
     };
     expected = {
       rsc = ''
-        # rosform: RouterOS 7.25
         /interface wireguard peers add !client-listen-port interface=wg1 public-key=k1
         /ip dns set !servers
         /ip dhcp-client add !dhcp-options interface=ether1 name=c9
@@ -529,7 +507,6 @@ in {
     interface.list.b.include = "a";
   };
 
-  # The bridge: OpenTofu configuration with the provider's resource and attribute names.
   testBridgeProviderBlock = {
     expr =
       (eval [
@@ -641,8 +618,6 @@ in {
     expectedError.msg = "entry keys give the same resource name a_b";
   };
 
-  # rosform-import's module of home-router (internal/importer's TestImportHomeRouter) evaluates, and the
-  # bridge makes exactly the resources its import blocks adopt.
   testImportedHomeRouterMatchesImports = let
     tofu = (eval [./home-router.imported.nix]).tofu;
     addresses = lib.concatLists (lib.mapAttrsToList (t: rs: map (n: "${t}.${n}") (builtins.attrNames rs)) tofu.resource);

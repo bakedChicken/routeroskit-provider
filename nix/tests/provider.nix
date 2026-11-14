@@ -1,8 +1,3 @@
-# M3: the provider against CHR through OpenTofu. The client node has tofu and the provider in a
-# filesystem mirror; the test applies identity, two addresses and three firewall filter rules,
-# checks the router over REST, expects empty re-plans, reorders the rules, removes and adds an
-# address and a rule again outside tofu (new ids) and expects an empty plan, imports an address
-# made outside tofu, and destroys.
 {
   pkgs,
   chrImage,
@@ -54,7 +49,6 @@ in
 
 
       def assert_empty_plan():
-          # -detailed-exitcode: 0 is no changes, 2 is changes (client.succeed fails on it).
           out = tofu("plan", "-detailed-exitcode")
           t.assertIn("No changes.", out)
 
@@ -102,17 +96,13 @@ in
               "rosform_system_identity": {"this": {"name": "rosform-m3"}},
               "rosform_ip_address": {**addresses, **extra_addresses},
               "rosform_ip_firewall_filter": {"this": {"rules": [rules[n] for n in order]}},
-              # An ordered menu with its built-in template, set in place and kept last.
               "rosform_ip_ipsec_policy": {"this": {"rules": policies}},
-              # Properties that must have no value: dhcp-options has a default to unset,
-              # client-listen-port has none after add.
               "rosform_ip_dhcp_client": {"c9": {"name": "c9", "interface": "ether1", "disabled": True, "unset": ["dhcp-options"]}},
               "rosform_interface_wireguard": {"wg1": {"name": "wg1", "listen_port": "13231"}},
               "rosform_interface_wireguard_peers": {"this": {
                   "rules": [{**peer, "unset": ["client-listen-port"]}],
                   "depends_on": ["rosform_interface_wireguard.wg1"],
               }},
-              # A fixed menu keyed by interface, not name.
               "rosform_queue_interface": {"ether1": {"interface": "ether1", "queue": "ethernet-default"}},
           }
 
@@ -145,13 +135,11 @@ in
           tofu("apply", "-auto-approve")
           filt = static_filter()
           t.assertEqual([r.get("comment") for r in filt], ["ssh", "est", "invalid"])
-          # Moved, not re-created.
           t.assertEqual({r["comment"]: r[".id"] for r in filt}, ids_before)
           assert_empty_plan()
 
       with subtest("unset properties are unset, kept unset and imported"):
           t.assertEqual(unset_state(), ([False], [False]))
-          # Set outside tofu: the plan unsets them again.
           client9 = [c for c in chr_rest("GET", "ip/dhcp-client") if c.get("name") == "c9"][0]
           chr_rest("PATCH", "ip/dhcp-client/" + client9[".id"], {"dhcp-options": "hostname"})
           peer_id = static("interface/wireguard/peers")[0][".id"]
@@ -163,7 +151,6 @@ in
           tofu("apply", "-auto-approve")
           t.assertEqual(unset_state(), ([False], [False]))
           assert_empty_plan()
-          # Imported with the unset properties in the import ids: the plan is empty.
           for name in ["rosform_ip_dhcp_client.c9", "rosform_interface_wireguard_peers.this"]:
               client.succeed(f"cd /work && TF_CLI_CONFIG_FILE=/etc/tofurc tofu state rm {name}")
           tofu("import", "rosform_ip_dhcp_client.c9", json.dumps({"name": "c9", "unset": ["dhcp-options"]}))
@@ -178,8 +165,6 @@ in
           assert_empty_plan()
 
       with subtest("items removed and added again outside tofu are found by their values"):
-          # New .ids for the same values, as after an export, reset and import: refresh finds the
-          # address and the rule by the values recorded at the last apply.
           old = m3_addresses()["m3-a"]
           chr_rest("DELETE", "ip/address/" + old[".id"])
           new = chr_rest("PUT", "ip/address", {k: old[k] for k in ("address", "interface", "comment")})
@@ -195,14 +180,11 @@ in
           t.assertEqual([r.get("comment") for r in filt], ["ssh", "est", "invalid"])
           t.assertNotEqual(added[".id"], est[".id"])
           assert_empty_plan()
-          # The next apply works on the new items: nothing is added or removed.
           tofu("apply", "-auto-approve")
           t.assertEqual(m3_addresses()["m3-a"][".id"], new[".id"])
           t.assertEqual([r[".id"] for r in static_filter()], [r[".id"] for r in filt])
 
       with subtest("an update plans only the changed attribute"):
-          # Read-only attributes (actual_interface, invalid, ...) keep their values in the plan:
-          # a comment changes nothing else.
           addresses["a"]["comment"] = "m3-a, changed"
           write_config(resources(["ssh", "est", "invalid"]))
           out = tofu("plan")
@@ -228,12 +210,9 @@ in
           t.assertEqual(static_filter(), [])
           t.assertEqual([c for c in chr_rest("GET", "ip/dhcp-client") if c.get("name") == "c9"], [])
           t.assertEqual(static("interface/wireguard/peers"), [])
-          # Built-in items stay, set as they were.
           pol = chr_rest("GET", "ip/ipsec/policy")
           t.assertEqual([(p.get("default"), p["dst-address"]) for p in pol], [("true", "192.0.2.10/8")])
-          # Fixed items stay as they are, like singletons.
           t.assertEqual({q["interface"]: q["queue"] for q in chr_rest("GET", "queue/interface")}["ether1"], "ethernet-default")
-          # A singleton cannot be removed: destroy leaves the identity as it is.
           t.assertEqual(chr_rest("GET", "system/identity")["name"], "rosform-m3")
     '';
   }

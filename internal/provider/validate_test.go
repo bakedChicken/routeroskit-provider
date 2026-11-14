@@ -45,15 +45,15 @@ func TestValueChecks(t *testing.T) {
 		{"ip_firewall_filter", "dst_port", "22,80,8000-8080", true},
 		{"ip_firewall_filter", "dst_port", "!22", true},
 		{"ip_firewall_filter", "dst_port", "70000", false},
-		{"ip_firewall_filter", "protocol", "tcp", true}, // a completion of the int-typed protocol
+		{"ip_firewall_filter", "protocol", "tcp", true},
 		{"ip_firewall_filter", "protocol", "6", true},
 		{"ip_firewall_filter", "protocol", "tpc", false},
-		{"ip_firewall_filter", "ipsec_policy", "in,ipsec", true}, // a member followed by ","
+		{"ip_firewall_filter", "ipsec_policy", "in,ipsec", true},
 		{"ip_firewall_filter", "ipsec_policy", "sideways,ipsec", false},
-		{"ip_firewall_mangle", "new_ttl", "set:64", true}, // a member followed by ":"
+		{"ip_firewall_mangle", "new_ttl", "set:64", true},
 		{"interface_bridge", "protocol_mode", "rstp", true},
 		{"interface_bridge", "protocol_mode", "rtsp", false},
-		{"interface_bridge", "frame_types", "", true}, // the empty value is RouterOS's to judge
+		{"interface_bridge", "frame_types", "", true},
 	} {
 		got := validate(propOf(t, c.typ, c.attr), c.value)
 		if (got == "") != c.ok {
@@ -63,7 +63,7 @@ func TestValueChecks(t *testing.T) {
 	if got := validate(propOf(t, "interface_vlan", "vlan_id"), "4095"); !strings.Contains(got, "1..4094") {
 		t.Errorf("message %q does not give the range", got)
 	}
-	// Not checked: strings, references (one-value enums such as profile "default"), addresses.
+
 	for typ, attr := range map[string]string{"interface_macsec": "profile", "ip_dhcp_server": "parent_queue", "ip_address": "address", "interface_vlan": "interface", "interface_l2tp_client": "keepalive_timeout"} {
 		if p := propOf(t, typ, attr); p.check != nil {
 			t.Errorf("%s %s is checked as %s", typ, attr, p.check.typ)
@@ -71,8 +71,6 @@ func TestValueChecks(t *testing.T) {
 	}
 }
 
-// TestHomeRouterValuesPass: every value of home-router's model (module/tests/home-router.json, as the bridge
-// passes them to the provider) passes the provider's checks.
 func TestHomeRouterValuesPass(t *testing.T) {
 	b, err := os.ReadFile("../../module/tests/home-router.json")
 	if err != nil {

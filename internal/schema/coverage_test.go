@@ -27,7 +27,6 @@ var (
 	chrErr    error
 )
 
-// recorded builds the 7.25 schema from the home-router recordings, once per test binary.
 func recorded(t *testing.T) *Schema {
 	t.Helper()
 	recordedOnce.Do(func() {
@@ -66,7 +65,6 @@ func recorded(t *testing.T) *Schema {
 	return recordedSchema
 }
 
-// chr builds the 7.25 schema from the recording of a clean CHR, once per test binary.
 func chr(t *testing.T) *Schema {
 	t.Helper()
 	chrOnce.Do(func() {
@@ -88,15 +86,11 @@ func chr(t *testing.T) *Schema {
 	return chrSchema
 }
 
-// committed is the schema schema/routeros-7.25.json holds: CHR's, with the menus of packages
-// CHR does not run taken from home-router.
 func committed(t *testing.T) *Schema {
 	t.Helper()
 	return Merge(chr(t), recorded(t))
 }
 
-// TestCommittedSchemaIsReproducible checks that schema/routeros-7.25.json is what the recordings
-// build to.
 func TestCommittedSchemaIsReproducible(t *testing.T) {
 	s := committed(t)
 	var b bytes.Buffer
@@ -116,10 +110,6 @@ func TestCommittedSchemaIsReproducible(t *testing.T) {
 	}
 }
 
-// TestCommittedSchemaMarksHomeRouterParts checks that everything home-router has and CHR lacks (menus,
-// commands and properties of packages and hardware a CHR does not have) is in the committed
-// schema, marked as taken from home-router, and that nothing else is so marked. It logs the
-// differences.
 func TestCommittedSchemaMarksHomeRouterParts(t *testing.T) {
 	s := committed(t)
 	fromHomeRouter := map[string]bool{}
@@ -172,16 +162,13 @@ func TestCommittedSchemaMarksHomeRouterParts(t *testing.T) {
 	t.Logf("%d menus, commands and properties are taken from home-router", marked)
 }
 
-// exportCommand is one command of an export: /path cmd key=value...
 type exportCommand struct {
 	line int
-	path string // /ip/address
+	path string
 	cmd  string
 	keys []string
 }
 
-// parseExport reads the commands of a RouterOS export: section headers (/ip address) with the
-// command on the same line or on the lines that follow.
 func parseExport(t *testing.T, path string) []exportCommand {
 	t.Helper()
 	f, err := os.Open(path)
@@ -226,9 +213,9 @@ func parseExport(t *testing.T, path string) []exportCommand {
 		for _, w := range words[1:] {
 			k, _, ok := strings.Cut(w, "=")
 			if !ok || strings.HasPrefix(w, "[") {
-				continue // an item name or [ find ... ]
+				continue
 			}
-			// ".role" continues the dotted prefix of the key before it (local.address .role).
+
 			if strings.HasPrefix(k, ".") {
 				k = prefix + k[1:]
 			}
@@ -253,7 +240,6 @@ func isCommand(w string) bool {
 	return false
 }
 
-// tokens splits an export line into words, keeping quoted strings and [ ... ] together.
 func tokens(line string) []string {
 	var out []string
 	var b strings.Builder
@@ -287,8 +273,6 @@ func tokens(line string) []string {
 	return out
 }
 
-// coverageGaps lists the menus, commands and properties the export commands use that the
-// schema lacks.
 func coverageGaps(s *Schema, cmds []exportCommand) []string {
 	var gaps []string
 	for _, c := range cmds {
@@ -315,8 +299,6 @@ func coverageGaps(s *Schema, cmds []exportCommand) []string {
 	return gaps
 }
 
-// TestSchemaCoversHomeRouter checks that every menu, command and property home-router's export uses is in
-// the committed schema.
 func TestSchemaCoversHomeRouter(t *testing.T) {
 	s := committed(t)
 	cmds := parseExport(t, "testdata/home-router.rsc")
